@@ -446,6 +446,19 @@ app.get('/api/music/stream-proxy', async (req, res) => {
     res.setHeader('Accept-Ranges', upstream.headers.get('accept-ranges') || 'bytes');
     const contentType = upstream.headers.get('content-type') || 'audio/mpeg';
     res.setHeader('Content-Type', contentType);
+    if (req.query.download === '1') {
+      const rawName = String(req.query.filename || 'RaeFlow-Track')
+        .replace(/[^a-zA-Z0-9 _.-]/g, '')
+        .trim() || 'RaeFlow-Track';
+      const ext = contentType.includes('mp4') || contentType.includes('aac')
+        ? '.m4a'
+        : contentType.includes('flac')
+          ? '.flac'
+          : contentType.includes('wav')
+            ? '.wav'
+            : '.mp3';
+      res.setHeader('Content-Disposition', `attachment; filename="${rawName}${ext}"`);
+    }
     const contentLength = upstream.headers.get('content-length');
     if (contentLength) res.setHeader('Content-Length', contentLength);
     const contentRange = upstream.headers.get('content-range');

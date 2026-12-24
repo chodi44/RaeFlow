@@ -17,6 +17,7 @@ import {
   Speaker,
   Moon,
   Gauge,
+  Download,
 } from 'lucide-react';
 import VisualizerCanvas from './VisualizerCanvas';
 
@@ -59,6 +60,8 @@ export default function FullPlayer({
   onCycleSleepTimer,
   playbackRate,
   onCyclePlaybackRate,
+  onDownload,
+  isDownloaded,
 }) {
   const [tab, setTab] = useState('song'); // 'song' | 'wave'
   const [devices, setDevices] = useState([]);
@@ -323,6 +326,15 @@ export default function FullPlayer({
                 }}
               >
                 <Sliders size={14} /> Hi-Fi EQ
+              </button>
+              <button
+                className="btn-secondary"
+                style={{ padding: '7px 12px', fontSize: 12 }}
+                onClick={() => onDownload(currentTrack)}
+                title="Download for offline"
+              >
+                <Download size={14} color={isDownloaded ? '#34d399' : '#fff'} />
+                {isDownloaded ? 'Saved' : 'Download'}
               </button>
               <button
                 className="btn-secondary"

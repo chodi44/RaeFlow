@@ -32,6 +32,7 @@ import {
   Edit3,
   ArrowUp,
   BarChart3,
+  Download,
 } from 'lucide-react';
 import { hifiEngine, EQ_PRESETS } from './audio/hifiEngine';
 import { inspectLocalAudioFile } from './audio/headerParser';
@@ -131,6 +132,7 @@ export default function App() {
   // Personal Library ("My List" & Followed Artists)
   const [likedTracks, setLikedTracks] = useState(() => loadStorage('mucify_liked', []));
   const [recentTracks, setRecentTracks] = useState(() => loadStorage('mucify_recent', []));
+  const [downloadedTracks, setDownloadedTracks] = useState(() => loadStorage('raeflow_downloads', []));
   const [playlists, setPlaylists] = useState(() => loadStorage('mucify_playlists', DEFAULT_LISTS));
   const [followedArtists, setFollowedArtists] = useState(() => loadStorage('mucify_artists', []));
   const [newListName, setNewListName] = useState('');
@@ -159,6 +161,7 @@ export default function App() {
 
   const currentTrack = queueIndex >= 0 && queueIndex < queue.length ? queue[queueIndex] : null;
   const likedIds = useMemo(() => new Set(likedTracks.map((t) => t.id)), [likedTracks]);
+  const downloadedIds = useMemo(() => new Set(downloadedTracks.map((t) => t.id)), [downloadedTracks]);
   const followedSet = useMemo(() => new Set(followedArtists), [followedArtists]);
 
   // Extract unique trending artists from live data
@@ -195,6 +198,9 @@ export default function App() {
   useEffect(() => {
     localStorage.setItem('mucify_recent', JSON.stringify(recentTracks));
   }, [recentTracks]);
+  useEffect(() => {
+    localStorage.setItem('raeflow_downloads', JSON.stringify(downloadedTracks));
+  }, [downloadedTracks]);
   useEffect(() => {
     localStorage.setItem('mucify_playlists', JSON.stringify(playlists));
   }, [playlists]);
@@ -530,6 +536,32 @@ export default function App() {
     return () => document.removeEventListener('visibilitychange', onVisibility);
   }, [isPlaying]);
 
+  const handleDownloadTrack = async (track, e) => {
+    if (e) e.stopPropagation();
+    if (!track || !track.previewUrl) return;
+    const filename = `${track.title} - ${track.artist}`;
+    const downloadUrl = track.previewUrl.startsWith('blob:')
+      ? track.previewUrl
+      : track.previewUrl.startsWith('/api/')
+        ? track.previewUrl
+        : `/api/music/stream-proxy?url=${encodeURIComponent(track.previewUrl)}&download=1&filename=${encodeURIComponent(filename)}`;
+
+    setDownloadedTracks((prev) => (prev.some((t) => t.id === track.id) ? prev : [track, ...prev]));
+    if ('caches' in window && !track.previewUrl.startsWith('blob:')) {
+      const cacheUrl = track.previewUrl.startsWith('/api/')
+        ? track.previewUrl
+        : `/api/music/stream-proxy?url=${encodeURIComponent(track.previewUrl)}`;
+      caches.open('raeflow-offline-v1').then((c) => c.add(cacheUrl).catch(() => {}));
+    }
+
+    const a = document.createElement('a');
+    a.href = downloadUrl;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  };
+
   const toggleLike = (track, e) => {
     if (e) e.stopPropagation();
     setLikedTracks((prev) => {
@@ -752,6 +784,14 @@ export default function App() {
               <div style={{ display: 'flex', gap: 2 }}>
                 <button
                   className="icon-btn"
+                  style={{ padding: 4, color: downloadedIds.has(track.id) ? '#34d399' : undefined }}
+                  title="Download"
+                  onClick={(e) => handleDownloadTrack(track, e)}
+                >
+                  <Download size={14} />
+                </button>
+                <button
+                  className="icon-btn"
                   style={{ padding: 4 }}
                   title="Add to My List"
                   onClick={(e) => {
@@ -812,6 +852,14 @@ export default function App() {
               </span>
             </div>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 4 }}>
+              <button
+                className="icon-btn"
+                style={{ color: downloadedIds.has(track.id) ? '#34d399' : undefined }}
+                title="Download"
+                onClick={(e) => handleDownloadTrack(track, e)}
+              >
+                <Download size={15} />
+              </button>
               <button
                 className="icon-btn"
                 title="Add to My List"
@@ -1403,6 +1451,26 @@ export default function App() {
             </>
           )}
 
+          {view === 'downloaded' && (
+            <>
+              <div className="section-header" style={{ marginTop: 0 }}>
+                <h2 className="section-title">Downloaded Music ({downloadedTracks.length})</h2>
+                {downloadedTracks.length > 0 && (
+                  <button className="btn-primary" onClick={() => playTrackFromList(downloadedTracks[0], downloadedTracks)}>
+                    <Play size={15} fill="#090812" /> Play All
+                  </button>
+                )}
+              </div>
+              {downloadedTracks.length === 0 ? (
+                <div style={{ color: 'rgba(255,255,255,0.6)' }}>
+                  Tap the Download icon on any song to save it to your device and offline library.
+                </div>
+              ) : (
+                renderTrackTable(downloadedTracks)
+              )}
+            </>
+          )}
+
           {view === 'library' && (
             <>
               <div className="section-header" style={{ marginTop: 0 }}>
@@ -1465,6 +1533,15 @@ export default function App() {
                   <Clock size={20} color="#34d399" />
                   <div className="track-title" style={{ marginTop: 8 }}>Recently Played</div>
                   <div className="track-artist">{recentTracks.length} tracks</div>
+                </button>
+                <button
+                  className="track-card"
+                  style={{ textAlign: 'left', padding: 14 }}
+                  onClick={() => setView('downloaded')}
+                >
+                  <Download size={20} color="#60a5fa" />
+                  <div className="track-title" style={{ marginTop: 8 }}>Downloaded</div>
+                  <div className="track-artist">{downloadedTracks.length} tracks</div>
                 </button>
               </div>
 
@@ -2158,6 +2235,8 @@ export default function App() {
         onCyclePlaybackRate={() =>
           setPlaybackRate((r) => (r === 1 ? 1.25 : r === 1.25 ? 1.5 : r === 1.5 ? 0.75 : 1))
         }
+        onDownload={handleDownloadTrack}
+        isDownloaded={currentTrack ? downloadedIds.has(currentTrack.id) : false}
       />
     </div>
   );
