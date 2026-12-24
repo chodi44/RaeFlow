@@ -106,7 +106,7 @@ export default function MoodAssistant({ onPlayMoodTracks, onSaveAsPlaylist, onVo
     setAiMessage(replyText);
     if (aiDjVoice) speakAiDj(replyText, selectedVoiceUri);
     try {
-      const res = await fetch(`/api/music/search?q=${encodeURIComponent(query)}`);
+      const res = await fetch(`/api/music/search?q=${encodeURIComponent(query)}&fullOnly=1`);
       const data = await res.json();
       const tracks = (data.tracks || []).slice(0, 12);
       setCuratedTracks(tracks);
