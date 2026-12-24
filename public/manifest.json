@@ -1,0 +1,10 @@
+{
+  "name": "Mucify Hi-Fi Music",
+  "short_name": "Mucify",
+  "description": "Hi-Fi music streaming with auto-updating charts, AI Mood, and 10-band EQ",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#090812",
+  "theme_color": "#090812",
+  "orientation": "portrait-primary"
+}

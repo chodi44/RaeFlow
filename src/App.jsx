@@ -1,0 +1,1700 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Disc3,
+  Heart,
+  Home,
+  Compass,
+  Search,
+  Plus,
+  Trash2,
+  Play,
+  Pause,
+  SkipBack,
+  SkipForward,
+  Shuffle,
+  Repeat,
+  Volume2,
+  VolumeX,
+  Sliders,
+  Mic2,
+  RefreshCw,
+  ListMusic,
+  Clock,
+  Maximize2,
+  Minimize2,
+  Sparkles,
+  ListPlus,
+  Wand2,
+  Upload,
+} from 'lucide-react';
+import { hifiEngine, EQ_PRESETS } from './audio/hifiEngine';
+import HiFiDrawer from './components/HiFiDrawer';
+import LyricsDrawer from './components/LyricsDrawer';
+import VisualizerCanvas from './components/VisualizerCanvas';
+import MoodAssistant from './components/MoodAssistant';
+
+const GENRES = [
+  'Pop',
+  'Hip-Hop',
+  'Electronic',
+  'Rock',
+  'Lo-Fi',
+  'R&B',
+  'Jazz',
+  'Bollywood',
+  'K-Pop',
+  'Classical',
+];
+
+const HOME_FILTERS = ['All', 'New Release', 'Trending', 'Full Hi-Fi'];
+
+const DEFAULT_LISTS = [
+  { id: 'list-hifi-chill', name: 'Hi-Fi Chill Vibes', tracks: [] },
+  { id: 'list-workout', name: 'Workout Energy', tracks: [] },
+];
+
+const FALLBACK_COVER =
+  "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 200'><defs><linearGradient id='g' x1='0' y1='0' x2='1' y2='1'><stop offset='0%25' stop-color='%238b5cf6'/><stop offset='50%25' stop-color='%23ec4899'/><stop offset='100%25' stop-color='%23f97316'/></linearGradient></defs><rect width='200' height='200' rx='24' fill='url(%23g)'/><circle cx='100' cy='100' r='36' fill='rgba(255,255,255,0.2)'/><path d='M108 72v42.5a13.5 13.5 0 1 1-6-11.2V80h20v10h-14z' fill='white'/></svg>";
+
+function onImgError(e) {
+  if (e.currentTarget.src !== FALLBACK_COVER) {
+    e.currentTarget.src = FALLBACK_COVER;
+  }
+}
+
+function formatTime(sec) {
+  if (!Number.isFinite(sec) || sec < 0) return '0:00';
+  const m = Math.floor(sec / 60);
+  const s = Math.floor(sec % 60);
+  return `${m}:${s.toString().padStart(2, '0')}`;
+}
+
+function loadStorage(key, fallback) {
+  try {
+    const raw = localStorage.getItem(key);
+    return raw ? JSON.parse(raw) : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+export default function App() {
+  // Navigation & Views
+  const [view, setView] = useState('home'); // 'home' | 'mood' | 'explore' | 'search' | 'liked' | 'recent' | 'library' | 'playlist'
+  const [activePlaylistId, setActivePlaylistId] = useState(null);
+  const [homeFilter, setHomeFilter] = useState('All');
+  const [fullOnly, setFullOnly] = useState(false);
+  const fileInputRef = useRef(null);
+
+  // Music Data (Auto-updated)
+  const [latestData, setLatestData] = useState({
+    chartTracks: [],
+    fullTracks: [],
+    latestHits: [],
+    updatedAt: null,
+  });
+  const [syncing, setSyncing] = useState(false);
+  const [autoSync, setAutoSync] = useState(true);
+
+  // Explore & Search
+  const [selectedGenre, setSelectedGenre] = useState('Pop');
+  const [genreTracks, setGenreTracks] = useState([]);
+  const [genreLoading, setGenreLoading] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [searchResults, setSearchResults] = useState([]);
+  const [searchLoading, setSearchLoading] = useState(false);
+
+  // Personal Library ("My List" & Followed Artists)
+  const [likedTracks, setLikedTracks] = useState(() => loadStorage('mucify_liked', []));
+  const [recentTracks, setRecentTracks] = useState(() => loadStorage('mucify_recent', []));
+  const [playlists, setPlaylists] = useState(() => loadStorage('mucify_playlists', DEFAULT_LISTS));
+  const [followedArtists, setFollowedArtists] = useState(() => loadStorage('mucify_artists', []));
+  const [newListName, setNewListName] = useState('');
+  const [showNewListInput, setShowNewListInput] = useState(false);
+  const [addMenuTrack, setAddMenuTrack] = useState(null);
+
+  // Audio Player State
+  const audioRef = useRef(null);
+  const [queue, setQueue] = useState([]);
+  const [queueIndex, setQueueIndex] = useState(-1);
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [currentTime, setCurrentTime] = useState(0);
+  const [duration, setDuration] = useState(0);
+  const [volume, setVolume] = useState(0.85);
+  const [muted, setMuted] = useState(false);
+  const [shuffle, setShuffle] = useState(false);
+  const [repeatMode, setRepeatMode] = useState('off'); // 'off' | 'all' | 'one'
+
+  // Hi-Fi DSP & Drawers
+  const [hifiEnabled, setHifiEnabled] = useState(true);
+  const [activePreset, setActivePreset] = useState('Hi-Fi Studio');
+  const [eqGains, setEqGains] = useState([...EQ_PRESETS['Hi-Fi Studio']]);
+  const [showHiFiDrawer, setShowHiFiDrawer] = useState(false);
+  const [showLyricsDrawer, setShowLyricsDrawer] = useState(false);
+  const [immersiveMode, setImmersiveMode] = useState(false);
+  const [immersiveTab, setImmersiveTab] = useState('song'); // 'song' | 'visualizer'
+
+  const currentTrack = queueIndex >= 0 && queueIndex < queue.length ? queue[queueIndex] : null;
+  const likedIds = useMemo(() => new Set(likedTracks.map((t) => t.id)), [likedTracks]);
+  const followedSet = useMemo(() => new Set(followedArtists), [followedArtists]);
+
+  // Extract unique trending artists from live data
+  const trendingArtists = useMemo(() => {
+    const combined = [...latestData.chartTracks, ...latestData.fullTracks, ...latestData.latestHits];
+    const seen = new Set();
+    const list = [];
+    for (const t of combined) {
+      if (!t.artist || seen.has(t.artist)) continue;
+      seen.add(t.artist);
+      list.push({
+        name: t.artist,
+        cover: t.coverXl || t.cover,
+        source: t.source,
+        sampleTrack: t,
+      });
+      if (list.length >= 6) break;
+    }
+    return list;
+  }, [latestData]);
+
+  // Filtered home tracks based on pill
+  const filteredDailyTracks = useMemo(() => {
+    if (homeFilter === 'New Release') return latestData.latestHits;
+    if (homeFilter === 'Trending') return latestData.chartTracks;
+    if (homeFilter === 'Full Hi-Fi') return latestData.fullTracks;
+    return [...latestData.fullTracks.slice(0, 8), ...latestData.chartTracks.slice(0, 6)];
+  }, [homeFilter, latestData]);
+
+  // Persist Library
+  useEffect(() => {
+    localStorage.setItem('mucify_liked', JSON.stringify(likedTracks));
+  }, [likedTracks]);
+  useEffect(() => {
+    localStorage.setItem('mucify_recent', JSON.stringify(recentTracks));
+  }, [recentTracks]);
+  useEffect(() => {
+    localStorage.setItem('mucify_playlists', JSON.stringify(playlists));
+  }, [playlists]);
+  useEffect(() => {
+    localStorage.setItem('mucify_artists', JSON.stringify(followedArtists));
+  }, [followedArtists]);
+
+  // Fetch Latest Music (auto-refresh every 60s)
+  const fetchLatest = useCallback(async (force = false) => {
+    setSyncing(true);
+    try {
+      const res = await fetch(`/api/music/latest${force ? '?refresh=1' : ''}`);
+      const data = await res.json();
+      setLatestData({
+        chartTracks: data.chartTracks || [],
+        fullTracks: data.fullTracks || [],
+        latestHits: data.latestHits || [],
+        updatedAt: data.updatedAt || new Date().toISOString(),
+      });
+    } catch (err) {
+      console.error('Failed to sync latest music:', err);
+    } finally {
+      setSyncing(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchLatest(false);
+  }, [fetchLatest]);
+
+  useEffect(() => {
+    if (!autoSync) return;
+    const id = setInterval(() => {
+      fetchLatest(true);
+    }, 60000);
+    return () => clearInterval(id);
+  }, [autoSync, fetchLatest]);
+
+  // Fetch Genre Tracks
+  useEffect(() => {
+    if (view !== 'explore') return;
+    let cancelled = false;
+    setGenreLoading(true);
+    fetch(`/api/music/genre?tag=${encodeURIComponent(selectedGenre)}&fullOnly=${fullOnly ? '1' : '0'}`)
+      .then((r) => r.json())
+      .then((d) => {
+        if (!cancelled) setGenreTracks(d.tracks || []);
+      })
+      .catch(() => {
+        if (!cancelled) setGenreTracks([]);
+      })
+      .finally(() => {
+        if (!cancelled) setGenreLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [view, selectedGenre, fullOnly]);
+
+  // Debounced Search with AbortController (prevents stale out-of-order results)
+  useEffect(() => {
+    const q = searchQuery.trim();
+    if (!q) {
+      setSearchResults([]);
+      setSearchLoading(false);
+      return;
+    }
+    const controller = new AbortController();
+    setSearchLoading(true);
+    const timer = setTimeout(async () => {
+      try {
+        const res = await fetch(
+          `/api/music/search?q=${encodeURIComponent(q)}&fullOnly=${fullOnly ? '1' : '0'}`,
+          { signal: controller.signal }
+        );
+        const data = await res.json();
+        setSearchResults(data.tracks || []);
+      } catch (err) {
+        if (err.name !== 'AbortError') setSearchResults([]);
+      } finally {
+        if (!controller.signal.aborted) setSearchLoading(false);
+      }
+    }, 220);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [searchQuery, fullOnly]);
+
+  // Audio playback setup
+  const playTrackFromList = async (track, list) => {
+    const targetList = list && list.length ? list : [track];
+    const idx = targetList.findIndex((t) => t.id === track.id);
+    setQueue(targetList);
+    setQueueIndex(idx >= 0 ? idx : 0);
+
+    setRecentTracks((prev) => {
+      const filtered = prev.filter((t) => t.id !== track.id);
+      return [track, ...filtered].slice(0, 40);
+    });
+  };
+
+  useEffect(() => {
+    const audio = audioRef.current;
+    if (!audio || !currentTrack) return;
+
+    hifiEngine.init(audio);
+    hifiEngine.resume();
+
+    const srcUrl = currentTrack.previewUrl.startsWith('blob:')
+      ? currentTrack.previewUrl
+      : `/api/music/stream-proxy?url=${encodeURIComponent(currentTrack.previewUrl)}`;
+    audio.src = srcUrl;
+    audio.volume = muted ? 0 : volume;
+    audio
+      .play()
+      .then(() => setIsPlaying(true))
+      .catch(() => setIsPlaying(false));
+  }, [currentTrack?.id]);
+
+  useEffect(() => {
+    if (audioRef.current) {
+      audioRef.current.volume = muted ? 0 : volume;
+    }
+  }, [volume, muted]);
+
+  const togglePlay = async () => {
+    const audio = audioRef.current;
+    if (!audio || !currentTrack) return;
+    hifiEngine.init(audio);
+    await hifiEngine.resume();
+    if (isPlaying) {
+      audio.pause();
+      setIsPlaying(false);
+    } else {
+      await audio.play();
+      setIsPlaying(true);
+    }
+  };
+
+  const handleNext = useCallback(() => {
+    if (!queue.length) return;
+    if (repeatMode === 'one' && audioRef.current) {
+      audioRef.current.currentTime = 0;
+      audioRef.current.play();
+      return;
+    }
+    if (shuffle && queue.length > 1) {
+      let nextIdx = Math.floor(Math.random() * queue.length);
+      if (nextIdx === queueIndex) nextIdx = (queueIndex + 1) % queue.length;
+      setQueueIndex(nextIdx);
+      return;
+    }
+    if (queueIndex + 1 < queue.length) {
+      setQueueIndex(queueIndex + 1);
+    } else if (repeatMode === 'all') {
+      setQueueIndex(0);
+    } else {
+      setIsPlaying(false);
+    }
+  }, [queue, queueIndex, shuffle, repeatMode]);
+
+  const handlePrev = () => {
+    if (!queue.length) return;
+    if (audioRef.current && audioRef.current.currentTime > 3) {
+      audioRef.current.currentTime = 0;
+      return;
+    }
+    if (queueIndex > 0) setQueueIndex(queueIndex - 1);
+    else if (repeatMode === 'all') setQueueIndex(queue.length - 1);
+  };
+
+  // Media Session API: Lock-screen controls & background audio when phone screen is off
+  useEffect(() => {
+    if (!('mediaSession' in navigator) || !currentTrack) return;
+
+    navigator.mediaSession.metadata = new MediaMetadata({
+      title: currentTrack.title,
+      artist: currentTrack.artist,
+      album: currentTrack.album || 'Mucify Hi-Fi',
+      artwork: [
+        { src: currentTrack.cover || '', sizes: '250x250', type: 'image/jpeg' },
+        { src: currentTrack.coverXl || currentTrack.cover || '', sizes: '512x512', type: 'image/jpeg' },
+      ],
+    });
+
+    navigator.mediaSession.playbackState = isPlaying ? 'playing' : 'paused';
+
+    navigator.mediaSession.setActionHandler('play', () => {
+      audioRef.current?.play().then(() => setIsPlaying(true)).catch(() => {});
+    });
+    navigator.mediaSession.setActionHandler('pause', () => {
+      audioRef.current?.pause();
+      setIsPlaying(false);
+    });
+    navigator.mediaSession.setActionHandler('previoustrack', handlePrev);
+    navigator.mediaSession.setActionHandler('nexttrack', handleNext);
+    navigator.mediaSession.setActionHandler('seekto', (details) => {
+      if (audioRef.current && typeof details.seekTime === 'number') {
+        audioRef.current.currentTime = details.seekTime;
+        setCurrentTime(details.seekTime);
+      }
+    });
+  }, [currentTrack, isPlaying, handleNext]);
+
+  // Keep AudioContext & audio playing smoothly when phone screen locks or app goes background
+  useEffect(() => {
+    const onVisibility = () => {
+      if (isPlaying) {
+        hifiEngine.resume();
+        if (audioRef.current && audioRef.current.paused) {
+          audioRef.current.play().catch(() => {});
+        }
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => document.removeEventListener('visibilitychange', onVisibility);
+  }, [isPlaying]);
+
+  const toggleLike = (track, e) => {
+    if (e) e.stopPropagation();
+    setLikedTracks((prev) => {
+      if (prev.some((t) => t.id === track.id)) {
+        return prev.filter((t) => t.id !== track.id);
+      }
+      return [track, ...prev];
+    });
+  };
+
+  const toggleFollowArtist = (artistName, e) => {
+    e.stopPropagation();
+    setFollowedArtists((prev) =>
+      prev.includes(artistName) ? prev.filter((a) => a !== artistName) : [...prev, artistName]
+    );
+  };
+
+  const createPlaylist = (e) => {
+    e.preventDefault();
+    const name = newListName.trim();
+    if (!name) return;
+    const newList = {
+      id: `list-${Date.now()}`,
+      name,
+      tracks: [],
+    };
+    setPlaylists((prev) => [...prev, newList]);
+    setNewListName('');
+    setShowNewListInput(false);
+    setActivePlaylistId(newList.id);
+    setView('playlist');
+  };
+
+  const deletePlaylist = (id, e) => {
+    e.stopPropagation();
+    setPlaylists((prev) => prev.filter((p) => p.id !== id));
+    if (activePlaylistId === id) {
+      setView('home');
+      setActivePlaylistId(null);
+    }
+  };
+
+  const addTrackToPlaylist = (playlistId, track) => {
+    setPlaylists((prev) =>
+      prev.map((p) => {
+        if (p.id !== playlistId) return p;
+        if (p.tracks.some((t) => t.id === track.id)) return p;
+        return { ...p, tracks: [track, ...p.tracks] };
+      })
+    );
+    setAddMenuTrack(null);
+  };
+
+  const removeTrackFromPlaylist = (playlistId, trackId, e) => {
+    e.stopPropagation();
+    setPlaylists((prev) =>
+      prev.map((p) =>
+        p.id === playlistId ? { ...p, tracks: p.tracks.filter((t) => t.id !== trackId) } : p
+      )
+    );
+  };
+
+  const handleToggleHiFi = () => {
+    const next = !hifiEnabled;
+    setHifiEnabled(next);
+    hifiEngine.setHiFiMode(next);
+  };
+
+  const handleSelectPreset = (name) => {
+    setActivePreset(name);
+    const presetGains = EQ_PRESETS[name] || EQ_PRESETS.Flat;
+    setEqGains([...presetGains]);
+    hifiEngine.applyPreset(presetGains);
+  };
+
+  const handleChangeBand = (idx, db) => {
+    setActivePreset('Custom');
+    const next = [...eqGains];
+    next[idx] = db;
+    setEqGains(next);
+    hifiEngine.setBandGain(idx, db);
+  };
+
+  const handleLocalFiles = (e) => {
+    const files = Array.from(e.target.files || []);
+    if (!files.length) return;
+    const imported = files.map((file) => {
+      const cleanName = file.name.replace(/\.[^/.]+$/, '');
+      return {
+        id: `local-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        title: cleanName,
+        artist: 'Local Hi-Fi File',
+        album: 'My Device',
+        cover: FALLBACK_COVER,
+        coverXl: FALLBACK_COVER,
+        duration: 0,
+        previewUrl: URL.createObjectURL(file),
+        isFullTrack: true,
+        source: 'Local Hi-Fi',
+        qualityLabel: 'LOSSLESS / LOCAL',
+      };
+    });
+    playTrackFromList(imported[0], imported);
+    e.target.value = '';
+  };
+
+  const activePlaylist = playlists.find((p) => p.id === activePlaylistId);
+  const heroTrack = latestData.fullTracks[0] || latestData.chartTracks[0] || latestData.latestHits[0];
+
+  const renderTrackCards = (tracks) => (
+    <div className="card-grid">
+      {tracks.map((track) => {
+        const playingThis = currentTrack?.id === track.id;
+        return (
+          <div
+            key={track.id}
+            className={`track-card ${playingThis ? 'playing' : ''}`}
+            onClick={() => playTrackFromList(track, tracks)}
+          >
+            <div className="cover-wrap">
+              <img src={track.coverXl || track.cover || FALLBACK_COVER} alt={track.title} loading="lazy" onError={onImgError} />
+              <span className="quality-tag">{track.isFullTrack ? 'FULL SONG' : '30s PREVIEW'}</span>
+              <button
+                className="card-play-fab"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  if (playingThis) togglePlay();
+                  else playTrackFromList(track, tracks);
+                }}
+              >
+                {playingThis && isPlaying ? <Pause size={18} /> : <Play size={18} fill="#090812" />}
+              </button>
+            </div>
+            <div className="track-title">{track.title}</div>
+            <div className="track-artist">{track.artist}</div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 8 }}>
+              <span style={{ fontSize: 11, color: 'rgba(255,255,255,0.45)' }}>{track.source}</span>
+              <div style={{ display: 'flex', gap: 2 }}>
+                <button
+                  className="icon-btn"
+                  style={{ padding: 4 }}
+                  title="Add to My List"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setAddMenuTrack(track);
+                  }}
+                >
+                  <ListPlus size={15} />
+                </button>
+                <button
+                  className="icon-btn"
+                  style={{ padding: 4, color: likedIds.has(track.id) ? '#f472b6' : undefined }}
+                  title="Like"
+                  onClick={(e) => toggleLike(track, e)}
+                >
+                  <Heart size={15} fill={likedIds.has(track.id) ? '#f472b6' : 'none'} />
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+
+  const renderTrackTable = (tracks, playlistIdToRemove = null) => (
+    <div className="track-list">
+      {tracks.map((track, i) => {
+        const playingThis = currentTrack?.id === track.id;
+        return (
+          <div
+            key={`${track.id}-${i}`}
+            className={`track-row ${playingThis ? 'playing' : ''}`}
+            onClick={() => playTrackFromList(track, tracks)}
+          >
+            <span
+              className="col-index"
+              style={{
+                textAlign: 'center',
+                color: playingThis ? '#f472b6' : 'rgba(255,255,255,0.45)',
+                fontSize: 13,
+                fontWeight: 600,
+              }}
+            >
+              {playingThis && isPlaying ? '▶' : i + 1}
+            </span>
+            <img src={track.cover || FALLBACK_COVER} alt={track.title} onError={onImgError} />
+            <div style={{ minWidth: 0 }}>
+              <div className="track-title" style={{ color: playingThis ? '#f472b6' : '#fff' }}>
+                {track.title}
+              </div>
+              <div className="track-artist">{track.artist}</div>
+            </div>
+            <div className="col-album track-artist">{track.album}</div>
+            <div className="col-quality">
+              <span className="hifi-pill">{track.isFullTrack ? 'FULL SONG' : '30s PREVIEW'}</span>
+            </div>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 4 }}>
+              <button
+                className="icon-btn"
+                title="Add to My List"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setAddMenuTrack(track);
+                }}
+              >
+                <ListPlus size={16} />
+              </button>
+              <button
+                className="icon-btn"
+                style={{ color: likedIds.has(track.id) ? '#f472b6' : undefined }}
+                onClick={(e) => toggleLike(track, e)}
+              >
+                <Heart size={16} fill={likedIds.has(track.id) ? '#f472b6' : 'none'} />
+              </button>
+              {playlistIdToRemove ? (
+                <button
+                  className="icon-btn"
+                  title="Remove from list"
+                  onClick={(e) => removeTrackFromPlaylist(playlistIdToRemove, track.id, e)}
+                >
+                  <Trash2 size={15} />
+                </button>
+              ) : (
+                <button className="glass-circle-btn" style={{ width: 32, height: 32 }}>
+                  {playingThis && isPlaying ? <Pause size={14} /> : <Play size={14} fill="#fff" />}
+                </button>
+              )}
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+
+  return (
+    <div className="app-shell">
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept="audio/*"
+        multiple
+        style={{ display: 'none' }}
+        onChange={handleLocalFiles}
+      />
+      <audio
+        ref={audioRef}
+        crossOrigin="anonymous"
+        playsInline
+        preload="auto"
+        onTimeUpdate={(e) => setCurrentTime(e.currentTarget.currentTime)}
+        onLoadedMetadata={(e) => setDuration(e.currentTarget.duration)}
+        onEnded={handleNext}
+      />
+
+      {/* SIDEBAR */}
+      <aside className="sidebar">
+        <div className="brand-row">
+          <div className="brand-logo">
+            <div className="brand-icon">
+              <Disc3 size={20} />
+            </div>
+            <span>Mucify</span>
+          </div>
+          <span className="hifi-pill">HI-FI</span>
+        </div>
+
+        <nav className="nav-section">
+          <button
+            className={`nav-btn ${view === 'home' ? 'active' : ''}`}
+            onClick={() => setView('home')}
+          >
+            <Home size={18} /> Home & Latest
+          </button>
+          <button
+            className={`nav-btn ${view === 'mood' ? 'active' : ''}`}
+            onClick={() => setView('mood')}
+          >
+            <Wand2 size={18} /> AI Mood Mix
+          </button>
+          <button
+            className={`nav-btn ${view === 'explore' ? 'active' : ''}`}
+            onClick={() => setView('explore')}
+          >
+            <Compass size={18} /> Explore Genres
+          </button>
+          <button
+            className={`nav-btn ${view === 'liked' ? 'active' : ''}`}
+            onClick={() => setView('liked')}
+          >
+            <Heart size={18} /> Liked Songs ({likedTracks.length})
+          </button>
+          <button
+            className={`nav-btn ${view === 'recent' ? 'active' : ''}`}
+            onClick={() => setView('recent')}
+          >
+            <Clock size={18} /> Recently Played
+          </button>
+        </nav>
+
+        <div className="mylist-header">
+          <span>My List</span>
+          <div style={{ display: 'flex', gap: 2 }}>
+            <button
+              className="icon-btn"
+              title="Play local MP3 / FLAC / WAV full songs"
+              onClick={() => fileInputRef.current?.click()}
+            >
+              <Upload size={15} />
+            </button>
+            <button
+              className="icon-btn"
+              title="Create new list"
+              onClick={() => setShowNewListInput((s) => !s)}
+            >
+              <Plus size={16} />
+            </button>
+          </div>
+        </div>
+
+        {showNewListInput && (
+          <form onSubmit={createPlaylist} style={{ padding: '0 12px 10px', display: 'flex', gap: 6 }}>
+            <input
+              autoFocus
+              value={newListName}
+              onChange={(e) => setNewListName(e.target.value)}
+              placeholder="New list name..."
+              style={{
+                flex: 1,
+                background: 'rgba(255,255,255,0.08)',
+                border: '1px solid rgba(255,255,255,0.16)',
+                borderRadius: 10,
+                padding: '7px 10px',
+                color: '#fff',
+                fontSize: 12.5,
+                outline: 'none',
+              }}
+            />
+            <button type="submit" className="btn-primary" style={{ padding: '6px 12px', fontSize: 12 }}>
+              Add
+            </button>
+          </form>
+        )}
+
+        <div className="playlist-scroll">
+          {playlists.map((pl) => (
+            <div
+              key={pl.id}
+              className={`playlist-item ${view === 'playlist' && activePlaylistId === pl.id ? 'active' : ''}`}
+              onClick={() => {
+                setActivePlaylistId(pl.id);
+                setView('playlist');
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: 9, minWidth: 0 }}>
+                <ListMusic size={15} color="rgba(255,255,255,0.65)" />
+                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  {pl.name}
+                </span>
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                <span style={{ fontSize: 11, color: 'rgba(255,255,255,0.45)' }}>{pl.tracks.length}</span>
+                <button
+                  className="icon-btn"
+                  style={{ padding: 3 }}
+                  onClick={(e) => deletePlaylist(pl.id, e)}
+                  title="Delete list"
+                >
+                  <Trash2 size={13} />
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      </aside>
+
+      {/* MAIN CONTENT */}
+      <main className="main-view">
+        {/* Subtle ambient artwork glow */}
+        {currentTrack && (
+          <div
+            style={{
+              position: 'absolute',
+              inset: 0,
+              backgroundImage: `url(${currentTrack.coverXl || currentTrack.cover})`,
+              backgroundSize: 'cover',
+              backgroundPosition: 'center',
+              filter: 'blur(90px) saturate(1.5)',
+              opacity: 0.16,
+              pointerEvents: 'none',
+            }}
+          />
+        )}
+
+        {/* Mobile Brand Bar */}
+        <div className="mobile-brand-bar">
+          <div className="brand-logo" style={{ fontSize: 18 }}>
+            <div className="brand-icon" style={{ width: 30, height: 30, borderRadius: 9 }}>
+              <Disc3 size={17} />
+            </div>
+            <span>Mucify</span>
+            <span className="hifi-pill">HI-FI</span>
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <button
+              className="sync-badge"
+              style={{ padding: '6px 10px', fontSize: 11 }}
+              onClick={() => fetchLatest(true)}
+            >
+              <span className="pulse-dot" />
+              <span>{syncing ? 'Syncing' : 'Live'}</span>
+            </button>
+            <button
+              className="glass-circle-btn"
+              style={{ width: 34, height: 34 }}
+              onClick={() => setShowHiFiDrawer((s) => !s)}
+              title="Hi-Fi Studio & EQ"
+            >
+              <Sliders size={15} />
+            </button>
+          </div>
+        </div>
+
+        <header className="topbar">
+          <div className="search-box">
+            <Search size={16} color="rgba(255,255,255,0.55)" />
+            <input
+              value={searchQuery}
+              onFocus={() => setView('search')}
+              onChange={(e) => {
+                setSearchQuery(e.target.value);
+                if (view !== 'search') setView('search');
+              }}
+              placeholder="Search music, artists, albums..."
+            />
+            {searchQuery && (
+              <button
+                className="icon-btn"
+                style={{ padding: 4 }}
+                onClick={() => setSearchQuery('')}
+                title="Clear search"
+              >
+                ×
+              </button>
+            )}
+            <button className="ai-mode-btn" onClick={() => setView('mood')}>
+              <Sparkles size={13} /> AI Mood
+            </button>
+          </div>
+
+          <div className="topbar-actions-desktop" style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <button
+              className="sync-badge"
+              onClick={() => fetchLatest(true)}
+              title="Click to sync latest charts now"
+            >
+              <span className="pulse-dot" />
+              <span>{syncing ? 'Syncing...' : 'Auto-Updated'}</span>
+              <RefreshCw size={13} />
+            </button>
+            <button
+              className="glass-circle-btn"
+              onClick={() => setShowHiFiDrawer((s) => !s)}
+              title="Open Hi-Fi Studio & EQ"
+            >
+              <Sliders size={17} />
+            </button>
+          </div>
+        </header>
+
+        <div className="content-scroll" style={{ position: 'relative', zIndex: 2 }}>
+          {view === 'home' && (
+            <>
+              <div style={{ marginBottom: 18 }}>
+                <div style={{ fontSize: 12.5, color: 'rgba(255,255,255,0.58)', fontWeight: 500, marginBottom: 4 }}>
+                  Your music. Your flow ✨
+                </div>
+                <h1 style={{ margin: 0, fontSize: 30, fontWeight: 800, letterSpacing: '-0.03em' }}>
+                  Listen to what moves you
+                </h1>
+              </div>
+
+              <div className="filter-pills">
+                {HOME_FILTERS.map((f) => (
+                  <button
+                    key={f}
+                    className={`filter-pill ${homeFilter === f ? 'active' : ''}`}
+                    onClick={() => setHomeFilter(f)}
+                  >
+                    {f}
+                  </button>
+                ))}
+                <button
+                  className={`filter-pill ${fullOnly ? 'active' : ''}`}
+                  onClick={() => setFullOnly((v) => !v)}
+                  style={{ marginLeft: 'auto', fontSize: 12 }}
+                >
+                  {fullOnly ? 'Full Songs Only: ON' : 'Full Songs Only: OFF'}
+                </button>
+              </div>
+
+              {/* Curated & Trending Hero Card */}
+              <section className="curated-hero">
+                <div style={{ position: 'relative', zIndex: 2 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
+                    <span className="hifi-pill">CURATED & TRENDING</span>
+                    {latestData.updatedAt && (
+                      <span style={{ fontSize: 11.5, color: 'rgba(255,255,255,0.65)' }}>
+                        Updated {new Date(latestData.updatedAt).toLocaleTimeString()}
+                      </span>
+                    )}
+                  </div>
+                  <h2 style={{ margin: '0 0 6px', fontSize: 24, fontWeight: 800, letterSpacing: '-0.02em' }}>
+                    Discover Weekly • Hi-Fi Mix
+                  </h2>
+                  <p style={{ margin: '0 0 18px', color: 'rgba(255,255,255,0.78)', fontSize: 13.5, maxWidth: 460 }}>
+                    {heroTrack
+                      ? `Featuring "${heroTrack.title}" by ${heroTrack.artist} and live global chart toppers.`
+                      : 'Loading fresh global Hi-Fi tracks and latest releases...'}
+                  </p>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                    <button
+                      className="btn-primary"
+                      onClick={() => {
+                        const mix = [...latestData.fullTracks, ...latestData.chartTracks];
+                        if (mix.length) playTrackFromList(mix[0], mix);
+                      }}
+                    >
+                      <Play size={16} fill="#090812" /> Play Mix
+                    </button>
+                    {heroTrack && (
+                      <>
+                        <button className="glass-circle-btn" onClick={(e) => toggleLike(heroTrack, e)} title="Like">
+                          <Heart
+                            size={17}
+                            fill={likedIds.has(heroTrack.id) ? '#f472b6' : 'none'}
+                            color={likedIds.has(heroTrack.id) ? '#f472b6' : '#fff'}
+                          />
+                        </button>
+                        <button
+                          className="glass-circle-btn"
+                          onClick={() => setAddMenuTrack(heroTrack)}
+                          title="Add to My List"
+                        >
+                          <ListPlus size={17} />
+                        </button>
+                      </>
+                    )}
+                  </div>
+                </div>
+                {heroTrack && (
+                  <div className="hero-art-stack">
+                    <img src={heroTrack.coverXl || heroTrack.cover || FALLBACK_COVER} alt={heroTrack.title} onError={onImgError} />
+                  </div>
+                )}
+              </section>
+
+              {/* Trending Artists (Image 2 inspired) */}
+              {trendingArtists.length > 0 && (
+                <>
+                  <div className="section-header">
+                    <h2 className="section-title">Trending Artists</h2>
+                    <span style={{ fontSize: 12, color: 'rgba(255,255,255,0.5)' }}>Live Charts</span>
+                  </div>
+                  <div className="artists-row">
+                    {trendingArtists.map((art) => {
+                      const isFollowing = followedSet.has(art.name);
+                      return (
+                        <div
+                          key={art.name}
+                          className="artist-card"
+                          onClick={() => {
+                            setSearchQuery(art.name);
+                            setView('search');
+                          }}
+                        >
+                          <img src={art.cover || FALLBACK_COVER} alt={art.name} loading="lazy" onError={onImgError} />
+                          <div className="track-title" style={{ width: '100%' }}>
+                            {art.name}
+                          </div>
+                          <div style={{ fontSize: 11.5, color: 'rgba(255,255,255,0.5)' }}>{art.source}</div>
+                          <button
+                            className={`follow-pill ${isFollowing ? 'following' : ''}`}
+                            onClick={(e) => toggleFollowArtist(art.name, e)}
+                          >
+                            {isFollowing ? 'Following' : 'Follow'}
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </>
+              )}
+
+              {/* Top Daily Playlists / Tracks */}
+              <div className="section-header">
+                <h2 className="section-title">
+                  {homeFilter === 'All' ? 'Top Daily Tracks' : `${homeFilter} Tracks`}
+                </h2>
+                <span style={{ fontSize: 12, color: 'rgba(255,255,255,0.5)' }}>
+                  {filteredDailyTracks.length} songs
+                </span>
+              </div>
+              {renderTrackTable(filteredDailyTracks)}
+
+              {latestData.fullTracks.length > 0 && homeFilter === 'All' && (
+                <>
+                  <div className="section-header">
+                    <h2 className="section-title">Full-Length Hi-Fi Releases</h2>
+                    <span className="hifi-pill">FLAC / FULL</span>
+                  </div>
+                  {renderTrackCards(latestData.fullTracks.slice(0, 10))}
+                </>
+              )}
+            </>
+          )}
+
+          {view === 'mood' && (
+            <MoodAssistant
+              onPlayMoodTracks={(tracks) => {
+                playTrackFromList(tracks[0], tracks);
+              }}
+            />
+          )}
+
+          {view === 'explore' && (
+            <>
+              <h2 className="section-title" style={{ marginBottom: 14 }}>
+                Explore by Genre & Mood
+              </h2>
+              <div className="genre-pills">
+                {GENRES.map((g) => (
+                  <button
+                    key={g}
+                    className={`genre-pill ${selectedGenre === g ? 'active' : ''}`}
+                    onClick={() => setSelectedGenre(g)}
+                  >
+                    {g}
+                  </button>
+                ))}
+              </div>
+              {genreLoading ? (
+                <div style={{ color: 'rgba(255,255,255,0.6)', padding: 24 }}>
+                  Loading {selectedGenre} Hi-Fi tracks...
+                </div>
+              ) : (
+                renderTrackCards(genreTracks)
+              )}
+            </>
+          )}
+
+          {view === 'search' && (
+            <>
+              <h2 className="section-title" style={{ marginBottom: 14 }}>
+                {searchQuery ? `Results for “${searchQuery}”` : 'Search All Music'}
+              </h2>
+              {!searchQuery ? (
+                <div style={{ color: 'rgba(255,255,255,0.6)', fontSize: 14 }}>
+                  Type an artist, song, or album above to search across Audius, Deezer, and Apple Music.
+                </div>
+              ) : searchLoading ? (
+                <div style={{ color: 'rgba(255,255,255,0.6)', padding: 20 }}>Searching all music catalogs...</div>
+              ) : searchResults.length === 0 ? (
+                <div style={{ color: 'rgba(255,255,255,0.6)', padding: 20 }}>
+                  No tracks found for “{searchQuery}”.
+                </div>
+              ) : (
+                renderTrackTable(searchResults)
+              )}
+            </>
+          )}
+
+          {view === 'liked' && (
+            <>
+              <div className="section-header" style={{ marginTop: 0 }}>
+                <h2 className="section-title">Liked Songs ({likedTracks.length})</h2>
+                {likedTracks.length > 0 && (
+                  <button className="btn-primary" onClick={() => playTrackFromList(likedTracks[0], likedTracks)}>
+                    <Play size={15} fill="#090812" /> Play All
+                  </button>
+                )}
+              </div>
+              {likedTracks.length === 0 ? (
+                <div style={{ color: 'rgba(255,255,255,0.6)' }}>
+                  Tap the heart icon on any track to save it here.
+                </div>
+              ) : (
+                renderTrackTable(likedTracks)
+              )}
+            </>
+          )}
+
+          {view === 'recent' && (
+            <>
+              <h2 className="section-title" style={{ marginBottom: 14 }}>
+                Recently Played
+              </h2>
+              {recentTracks.length === 0 ? (
+                <div style={{ color: 'rgba(255,255,255,0.6)' }}>
+                  Your recently played tracks will appear here.
+                </div>
+              ) : (
+                renderTrackTable(recentTracks)
+              )}
+            </>
+          )}
+
+          {view === 'library' && (
+            <>
+              <div className="section-header" style={{ marginTop: 0 }}>
+                <h2 className="section-title">Your Music Library</h2>
+                <button
+                  className="btn-secondary"
+                  style={{ padding: '7px 12px', fontSize: 12 }}
+                  onClick={() => fileInputRef.current?.click()}
+                >
+                  <Upload size={14} /> Local MP3/FLAC
+                </button>
+                <button
+                  className="btn-primary"
+                  style={{ padding: '7px 14px', fontSize: 12 }}
+                  onClick={() => setShowNewListInput((s) => !s)}
+                >
+                  <Plus size={14} /> New List
+                </button>
+              </div>
+
+              {showNewListInput && (
+                <form onSubmit={createPlaylist} style={{ display: 'flex', gap: 8, marginBottom: 16 }}>
+                  <input
+                    autoFocus
+                    value={newListName}
+                    onChange={(e) => setNewListName(e.target.value)}
+                    placeholder="Playlist name..."
+                    style={{
+                      flex: 1,
+                      background: 'rgba(255,255,255,0.08)',
+                      border: '1px solid rgba(255,255,255,0.18)',
+                      borderRadius: 12,
+                      padding: '9px 12px',
+                      color: '#fff',
+                      fontSize: 13.5,
+                      outline: 'none',
+                    }}
+                  />
+                  <button type="submit" className="btn-primary" style={{ padding: '8px 16px', fontSize: 13 }}>
+                    Create
+                  </button>
+                </form>
+              )}
+
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginBottom: 20 }}>
+                <button
+                  className="track-card"
+                  style={{ textAlign: 'left', padding: 14 }}
+                  onClick={() => setView('liked')}
+                >
+                  <Heart size={20} color="#f472b6" fill="#f472b6" />
+                  <div className="track-title" style={{ marginTop: 8 }}>Liked Songs</div>
+                  <div className="track-artist">{likedTracks.length} tracks</div>
+                </button>
+                <button
+                  className="track-card"
+                  style={{ textAlign: 'left', padding: 14 }}
+                  onClick={() => setView('recent')}
+                >
+                  <Clock size={20} color="#34d399" />
+                  <div className="track-title" style={{ marginTop: 8 }}>Recently Played</div>
+                  <div className="track-artist">{recentTracks.length} tracks</div>
+                </button>
+              </div>
+
+              <div className="section-header">
+                <h3 className="section-title" style={{ fontSize: 17 }}>My Lists</h3>
+              </div>
+              <div className="track-list">
+                {playlists.map((pl) => (
+                  <div
+                    key={pl.id}
+                    className="track-row"
+                    style={{ gridTemplateColumns: '42px 1fr auto' }}
+                    onClick={() => {
+                      setActivePlaylistId(pl.id);
+                      setView('playlist');
+                    }}
+                  >
+                    <div
+                      style={{
+                        width: 42,
+                        height: 42,
+                        borderRadius: 10,
+                        background: 'var(--gradient-violet)',
+                        display: 'grid',
+                        placeItems: 'center',
+                      }}
+                    >
+                      <ListMusic size={18} color="#fff" />
+                    </div>
+                    <div style={{ minWidth: 0 }}>
+                      <div className="track-title">{pl.name}</div>
+                      <div className="track-artist">{pl.tracks.length} songs</div>
+                    </div>
+                    <button
+                      className="icon-btn"
+                      onClick={(e) => deletePlaylist(pl.id, e)}
+                      title="Delete list"
+                    >
+                      <Trash2 size={16} />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </>
+          )}
+
+          {view === 'playlist' && activePlaylist && (
+            <>
+              <div className="section-header" style={{ marginTop: 0 }}>
+                <div>
+                  <span className="hifi-pill">MY LIST</span>
+                  <h2 className="section-title" style={{ fontSize: 26, marginTop: 8 }}>
+                    {activePlaylist.name}
+                  </h2>
+                </div>
+                {activePlaylist.tracks.length > 0 && (
+                  <button
+                    className="btn-primary"
+                    onClick={() => playTrackFromList(activePlaylist.tracks[0], activePlaylist.tracks)}
+                  >
+                    <Play size={15} fill="#090812" /> Play List
+                  </button>
+                )}
+              </div>
+              {activePlaylist.tracks.length === 0 ? (
+                <div style={{ color: 'rgba(255,255,255,0.6)' }}>
+                  This list is empty. Click <ListPlus size={14} style={{ verticalAlign: 'middle' }} /> on any song to
+                  add it here.
+                </div>
+              ) : (
+                renderTrackTable(activePlaylist.tracks, activePlaylist.id)
+              )}
+            </>
+          )}
+        </div>
+
+        {/* Hi-Fi EQ Drawer */}
+        <HiFiDrawer
+          open={showHiFiDrawer}
+          onClose={() => setShowHiFiDrawer(false)}
+          hifiEnabled={hifiEnabled}
+          onToggleHiFi={handleToggleHiFi}
+          eqGains={eqGains}
+          activePreset={activePreset}
+          onSelectPreset={handleSelectPreset}
+          onChangeBand={handleChangeBand}
+          isPlaying={isPlaying}
+        />
+
+        {/* Lyrics Drawer */}
+        <LyricsDrawer
+          open={showLyricsDrawer}
+          onClose={() => setShowLyricsDrawer(false)}
+          track={currentTrack}
+          currentTime={currentTime}
+        />
+
+        {/* Immersive Now Playing Overlay (Image 1 & 2 inspired) */}
+        {immersiveMode && currentTrack && (
+          <div
+            style={{
+              position: 'absolute',
+              inset: 0,
+              zIndex: 30,
+              background: '#090812',
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              justifyContent: 'center',
+              padding: 32,
+              gap: 18,
+              overflow: 'hidden',
+            }}
+          >
+            <div
+              style={{
+                position: 'absolute',
+                inset: -40,
+                backgroundImage: `url(${currentTrack.coverXl || currentTrack.cover})`,
+                backgroundSize: 'cover',
+                backgroundPosition: 'center',
+                filter: 'blur(55px) brightness(0.45) saturate(1.4)',
+                zIndex: 0,
+              }}
+            />
+
+            <div
+              style={{
+                position: 'relative',
+                zIndex: 2,
+                width: '100%',
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                maxWidth: 640,
+              }}
+            >
+              <button className="glass-circle-btn" onClick={() => setImmersiveMode(false)}>
+                <Minimize2 size={18} />
+              </button>
+              <div
+                style={{
+                  display: 'flex',
+                  gap: 6,
+                  padding: 4,
+                  borderRadius: 999,
+                  background: 'rgba(255,255,255,0.1)',
+                  border: '1px solid rgba(255,255,255,0.16)',
+                }}
+              >
+                <button
+                  className={`filter-pill ${immersiveTab === 'song' ? 'active' : ''}`}
+                  style={{ padding: '5px 14px', fontSize: 12 }}
+                  onClick={() => setImmersiveTab('song')}
+                >
+                  Song
+                </button>
+                <button
+                  className={`filter-pill ${immersiveTab === 'visualizer' ? 'active' : ''}`}
+                  style={{ padding: '5px 14px', fontSize: 12 }}
+                  onClick={() => setImmersiveTab('visualizer')}
+                >
+                  Hi-Fi Wave
+                </button>
+              </div>
+              <button
+                className="glass-circle-btn"
+                onClick={() => setAddMenuTrack(currentTrack)}
+                title="Save to My List"
+              >
+                <ListPlus size={18} />
+              </button>
+            </div>
+
+            <div style={{ position: 'relative', zIndex: 2, textAlign: 'center', maxWidth: 520, width: '100%' }}>
+              {immersiveTab === 'song' ? (
+                <img
+                  src={currentTrack.coverXl || currentTrack.cover || FALLBACK_COVER}
+                  alt={currentTrack.title}
+                  onError={onImgError}
+                  style={{
+                    width: 240,
+                    height: 240,
+                    borderRadius: 24,
+                    objectFit: 'cover',
+                    border: '1px solid rgba(255,255,255,0.25)',
+                    boxShadow: '0 24px 65px rgba(0,0,0,0.65)',
+                    marginBottom: 14,
+                  }}
+                />
+              ) : (
+                <div style={{ marginBottom: 18 }}>
+                  <VisualizerCanvas isPlaying={isPlaying} height={180} />
+                </div>
+              )}
+
+              <span className="hifi-pill">{currentTrack.qualityLabel || 'HI-FI DSP'}</span>
+              <h2 style={{ margin: '10px 0 4px', fontSize: 28, fontWeight: 800 }}>{currentTrack.title}</h2>
+              <div style={{ color: 'rgba(255,255,255,0.7)', fontSize: 16, marginBottom: 18 }}>
+                {currentTrack.artist}
+              </div>
+
+              <div style={{ width: '100%', marginBottom: 14 }}>
+                <div className="progress-row" style={{ maxWidth: '100%' }}>
+                  <span>{formatTime(currentTime)}</span>
+                  <input
+                    type="range"
+                    className="range-slider"
+                    min={0}
+                    max={duration || 100}
+                    value={currentTime}
+                    onChange={(e) => {
+                      const t = parseFloat(e.target.value);
+                      if (audioRef.current) audioRef.current.currentTime = t;
+                      setCurrentTime(t);
+                    }}
+                  />
+                  <span>{formatTime(duration)}</span>
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 16 }}>
+                <button
+                  className={`icon-btn ${shuffle ? 'active' : ''}`}
+                  onClick={() => setShuffle((s) => !s)}
+                >
+                  <Shuffle size={18} />
+                </button>
+                <button className="glass-circle-btn" onClick={handlePrev}>
+                  <SkipBack size={18} />
+                </button>
+                <button
+                  onClick={togglePlay}
+                  style={{
+                    width: 68,
+                    height: 68,
+                    borderRadius: '50%',
+                    border: '4px solid rgba(255,255,255,0.22)',
+                    background: '#fff',
+                    color: '#090812',
+                    display: 'grid',
+                    placeItems: 'center',
+                    cursor: 'pointer',
+                    boxShadow: '0 0 40px rgba(236, 72, 153, 0.55)',
+                  }}
+                >
+                  {isPlaying ? <Pause size={26} fill="#090812" /> : <Play size={26} fill="#090812" />}
+                </button>
+                <button className="glass-circle-btn" onClick={handleNext}>
+                  <SkipForward size={18} />
+                </button>
+                <button
+                  className={`icon-btn ${repeatMode !== 'off' ? 'active' : ''}`}
+                  onClick={() =>
+                    setRepeatMode((m) => (m === 'off' ? 'all' : m === 'all' ? 'one' : 'off'))
+                  }
+                  title={`Repeat: ${repeatMode}`}
+                >
+                  <Repeat size={18} />
+                  {repeatMode === 'one' && (
+                    <span style={{ fontSize: 10, marginLeft: 2, fontWeight: 800 }}>1</span>
+                  )}
+                </button>
+              </div>
+
+              <div style={{ display: 'flex', justifyContent: 'center', gap: 18, marginTop: 18 }}>
+                <button
+                  className="btn-secondary"
+                  style={{ padding: '7px 14px', fontSize: 12 }}
+                  onClick={() => {
+                    setImmersiveMode(false);
+                    setShowLyricsDrawer(true);
+                  }}
+                >
+                  <Mic2 size={14} /> Lyrics
+                </button>
+                <button
+                  className="btn-secondary"
+                  style={{ padding: '7px 14px', fontSize: 12 }}
+                  onClick={() => {
+                    setImmersiveMode(false);
+                    setShowHiFiDrawer(true);
+                  }}
+                >
+                  <Sliders size={14} /> Hi-Fi EQ
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Add to My List Modal */}
+        {addMenuTrack && (
+          <div
+            onClick={() => setAddMenuTrack(null)}
+            style={{
+              position: 'fixed',
+              inset: 0,
+              background: 'rgba(0,0,0,0.68)',
+              backdropFilter: 'blur(8px)',
+              zIndex: 50,
+              display: 'grid',
+              placeItems: 'center',
+            }}
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              style={{
+                width: 330,
+                background: 'rgba(22, 19, 36, 0.96)',
+                border: '1px solid rgba(255,255,255,0.16)',
+                borderRadius: 18,
+                padding: 20,
+              }}
+            >
+              <h4 style={{ margin: '0 0 14px', fontSize: 15.5 }}>Add “{addMenuTrack.title}” to My List</h4>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                {playlists.map((pl) => (
+                  <button
+                    key={pl.id}
+                    className="btn-secondary"
+                    style={{ justifyContent: 'space-between', borderRadius: 12 }}
+                    onClick={() => addTrackToPlaylist(pl.id, addMenuTrack)}
+                  >
+                    <span>{pl.name}</span>
+                    <span style={{ fontSize: 11, color: 'rgba(255,255,255,0.55)' }}>
+                      {pl.tracks.length} tracks
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
+      </main>
+
+      {/* MOBILE MINI-PLAYER */}
+      {currentTrack && (
+        <div className="mobile-mini-player" onClick={() => setImmersiveMode(true)}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0, flex: 1 }}>
+            <img
+              src={currentTrack.cover || FALLBACK_COVER}
+              alt={currentTrack.title}
+              onError={onImgError}
+              style={{ width: 42, height: 42, borderRadius: 10, objectFit: 'cover', flexShrink: 0 }}
+            />
+            <div style={{ minWidth: 0 }}>
+              <div className="track-title" style={{ fontSize: 13.5 }}>{currentTrack.title}</div>
+              <div className="track-artist" style={{ fontSize: 11.5 }}>{currentTrack.artist}</div>
+            </div>
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 4 }} onClick={(e) => e.stopPropagation()}>
+            <button
+              className="icon-btn"
+              style={{ color: likedIds.has(currentTrack.id) ? '#f472b6' : undefined }}
+              onClick={() => toggleLike(currentTrack)}
+            >
+              <Heart size={18} fill={likedIds.has(currentTrack.id) ? '#f472b6' : 'none'} />
+            </button>
+            <button className="play-main-btn" style={{ width: 36, height: 36 }} onClick={togglePlay}>
+              {isPlaying ? <Pause size={16} fill="#090812" /> : <Play size={16} fill="#090812" />}
+            </button>
+            <button className="icon-btn" onClick={handleNext}>
+              <SkipForward size={18} />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* MOBILE BOTTOM NAVIGATION */}
+      <nav className="mobile-nav">
+        <button
+          className={`mobile-nav-btn ${view === 'home' ? 'active' : ''}`}
+          onClick={() => setView('home')}
+        >
+          <Home size={18} />
+          <span>Home</span>
+        </button>
+        <button
+          className={`mobile-nav-btn ${view === 'mood' ? 'active' : ''}`}
+          onClick={() => setView('mood')}
+        >
+          <Wand2 size={18} />
+          <span>AI Mood</span>
+        </button>
+        <button
+          className={`mobile-nav-btn ${view === 'search' ? 'active' : ''}`}
+          onClick={() => setView('search')}
+        >
+          <Search size={18} />
+          <span>Search</span>
+        </button>
+        <button
+          className={`mobile-nav-btn ${view === 'explore' ? 'active' : ''}`}
+          onClick={() => setView('explore')}
+        >
+          <Compass size={18} />
+          <span>Explore</span>
+        </button>
+        <button
+          className={`mobile-nav-btn ${['library', 'liked', 'recent', 'playlist'].includes(view) ? 'active' : ''}`}
+          onClick={() => setView('library')}
+        >
+          <ListMusic size={18} />
+          <span>My List</span>
+        </button>
+      </nav>
+
+      {/* PLAYER BAR (Desktop) */}
+      <footer className="player-bar">
+        <div className="player-left">
+          {currentTrack ? (
+            <>
+              <img className="player-cover" src={currentTrack.cover || FALLBACK_COVER} alt={currentTrack.title} onError={onImgError} />
+              <div style={{ minWidth: 0 }}>
+                <div className="track-title" style={{ fontSize: 14 }}>
+                  {currentTrack.title}
+                </div>
+                <div className="track-artist" style={{ fontSize: 12 }}>
+                  {currentTrack.artist}
+                </div>
+                <span className="hifi-pill" style={{ marginTop: 3, display: 'inline-block' }}>
+                  {hifiEnabled ? currentTrack.qualityLabel || 'HI-FI' : 'STANDARD'}
+                </span>
+              </div>
+              <button
+                className="icon-btn"
+                style={{ color: likedIds.has(currentTrack.id) ? '#f472b6' : undefined }}
+                onClick={() => toggleLike(currentTrack)}
+              >
+                <Heart size={18} fill={likedIds.has(currentTrack.id) ? '#f472b6' : 'none'} />
+              </button>
+            </>
+          ) : (
+            <div style={{ color: 'rgba(255,255,255,0.45)', fontSize: 13 }}>
+              Select any song to start Hi-Fi playback
+            </div>
+          )}
+        </div>
+
+        <div className="player-center">
+          <div className="player-buttons">
+            <button
+              className={`icon-btn ${shuffle ? 'active' : ''}`}
+              onClick={() => setShuffle((s) => !s)}
+              title="Shuffle"
+            >
+              <Shuffle size={16} />
+            </button>
+            <button className="icon-btn" onClick={handlePrev} title="Previous">
+              <SkipBack size={19} />
+            </button>
+            <button className="play-main-btn" onClick={togglePlay} title="Play / Pause">
+              {isPlaying ? <Pause size={18} fill="#090812" /> : <Play size={18} fill="#090812" />}
+            </button>
+            <button className="icon-btn" onClick={handleNext} title="Next">
+              <SkipForward size={19} />
+            </button>
+            <button
+              className={`icon-btn ${repeatMode !== 'off' ? 'active' : ''}`}
+              onClick={() =>
+                setRepeatMode((m) => (m === 'off' ? 'all' : m === 'all' ? 'one' : 'off'))
+              }
+              title={`Repeat: ${repeatMode}`}
+            >
+              <Repeat size={16} />
+              {repeatMode === 'one' && (
+                <span style={{ fontSize: 9, marginLeft: 1, fontWeight: 800 }}>1</span>
+              )}
+            </button>
+          </div>
+          <div className="progress-row">
+            <span>{formatTime(currentTime)}</span>
+            <input
+              type="range"
+              className="range-slider"
+              min={0}
+              max={duration || 100}
+              value={currentTime}
+              onChange={(e) => {
+                const t = parseFloat(e.target.value);
+                if (audioRef.current) audioRef.current.currentTime = t;
+                setCurrentTime(t);
+              }}
+            />
+            <span>{formatTime(duration)}</span>
+          </div>
+        </div>
+
+        <div className="player-right">
+          <button
+            className={`icon-btn ${showLyricsDrawer ? 'active' : ''}`}
+            onClick={() => {
+              setShowLyricsDrawer((s) => !s);
+              setShowHiFiDrawer(false);
+            }}
+            title="Live Lyrics"
+          >
+            <Mic2 size={18} />
+          </button>
+          <button
+            className={`icon-btn ${showHiFiDrawer ? 'active' : ''}`}
+            onClick={() => {
+              setShowHiFiDrawer((s) => !s);
+              setShowLyricsDrawer(false);
+            }}
+            title="Hi-Fi Equalizer & Visualizer"
+          >
+            <Sliders size={18} />
+          </button>
+          <button
+            className="icon-btn"
+            onClick={() => currentTrack && setImmersiveMode((s) => !s)}
+            title="Immersive Now Playing"
+          >
+            <Maximize2 size={17} />
+          </button>
+          <button className="icon-btn" onClick={() => setMuted((m) => !m)} title="Mute">
+            {muted || volume === 0 ? <VolumeX size={18} /> : <Volume2 size={18} />}
+          </button>
+          <input
+            type="range"
+            className="range-slider"
+            style={{ maxWidth: 92 }}
+            min={0}
+            max={1}
+            step={0.01}
+            value={muted ? 0 : volume}
+            onChange={(e) => {
+              setMuted(false);
+              setVolume(parseFloat(e.target.value));
+            }}
+          />
+        </div>
+      </footer>
+    </div>
+  );
+}
