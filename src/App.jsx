@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { motion, AnimatePresence } from 'framer-motion';
 import {
   Disc3,
   Heart,
@@ -21,17 +22,23 @@ import {
   ListMusic,
   Clock,
   Maximize2,
-  Minimize2,
   Sparkles,
   ListPlus,
   Wand2,
   Upload,
+  User,
+  Copy,
+  Share2,
+  Edit3,
+  ArrowUp,
+  BarChart3,
 } from 'lucide-react';
 import { hifiEngine, EQ_PRESETS } from './audio/hifiEngine';
 import HiFiDrawer from './components/HiFiDrawer';
 import LyricsDrawer from './components/LyricsDrawer';
-import VisualizerCanvas from './components/VisualizerCanvas';
 import MoodAssistant from './components/MoodAssistant';
+import QueuePanel from './components/QueuePanel';
+import FullPlayer from './components/FullPlayer';
 
 const GENRES = [
   'Pop',
@@ -85,6 +92,15 @@ export default function App() {
   const [homeFilter, setHomeFilter] = useState('All');
   const [fullOnly, setFullOnly] = useState(false);
   const fileInputRef = useRef(null);
+  const searchInputRef = useRef(null);
+  const [userName, setUserName] = useState(() => loadStorage('mucify_username', 'Music Lover'));
+  const [showProfileModal, setShowProfileModal] = useState(false);
+  const [sleepMinutesLeft, setSleepMinutesLeft] = useState(0);
+  const [playbackRate, setPlaybackRate] = useState(1);
+  const [stats, setStats] = useState(() =>
+    loadStorage('mucify_stats', { playsCount: 0, artistCounts: {}, songCounts: {} })
+  );
+  const [shareToast, setShareToast] = useState('');
 
   // Music Data (Auto-updated)
   const [latestData, setLatestData] = useState({
@@ -132,7 +148,6 @@ export default function App() {
   const [showHiFiDrawer, setShowHiFiDrawer] = useState(false);
   const [showLyricsDrawer, setShowLyricsDrawer] = useState(false);
   const [immersiveMode, setImmersiveMode] = useState(false);
-  const [immersiveTab, setImmersiveTab] = useState('song'); // 'song' | 'visualizer'
 
   const currentTrack = queueIndex >= 0 && queueIndex < queue.length ? queue[queueIndex] : null;
   const likedIds = useMemo(() => new Set(likedTracks.map((t) => t.id)), [likedTracks]);
@@ -178,6 +193,35 @@ export default function App() {
   useEffect(() => {
     localStorage.setItem('mucify_artists', JSON.stringify(followedArtists));
   }, [followedArtists]);
+  useEffect(() => {
+    localStorage.setItem('mucify_username', JSON.stringify(userName));
+  }, [userName]);
+  useEffect(() => {
+    localStorage.setItem('mucify_stats', JSON.stringify(stats));
+  }, [stats]);
+
+  // Sleep timer countdown
+  useEffect(() => {
+    if (sleepMinutesLeft <= 0) return;
+    const id = setInterval(() => {
+      setSleepMinutesLeft((m) => {
+        if (m <= 1) {
+          audioRef.current?.pause();
+          setIsPlaying(false);
+          return 0;
+        }
+        return m - 1;
+      });
+    }, 60000);
+    return () => clearInterval(id);
+  }, [sleepMinutesLeft]);
+
+  // Sync playback speed
+  useEffect(() => {
+    if (audioRef.current) {
+      audioRef.current.playbackRate = playbackRate;
+    }
+  }, [playbackRate, currentTrack?.id]);
 
   // Fetch Latest Music (auto-refresh every 60s)
   const fetchLatest = useCallback(async (force = false) => {
@@ -272,6 +316,18 @@ export default function App() {
       const filtered = prev.filter((t) => t.id !== track.id);
       return [track, ...filtered].slice(0, 40);
     });
+
+    setStats((prev) => ({
+      playsCount: (prev.playsCount || 0) + 1,
+      artistCounts: {
+        ...prev.artistCounts,
+        [track.artist]: (prev.artistCounts?.[track.artist] || 0) + 1,
+      },
+      songCounts: {
+        ...prev.songCounts,
+        [track.title]: (prev.songCounts?.[track.title] || 0) + 1,
+      },
+    }));
   };
 
   useEffect(() => {
@@ -453,6 +509,50 @@ export default function App() {
     );
   };
 
+  const moveTrackUpInPlaylist = (playlistId, idx, e) => {
+    e.stopPropagation();
+    if (idx <= 0) return;
+    setPlaylists((prev) =>
+      prev.map((p) => {
+        if (p.id !== playlistId) return p;
+        const copy = [...p.tracks];
+        [copy[idx - 1], copy[idx]] = [copy[idx], copy[idx - 1]];
+        return { ...p, tracks: copy };
+      })
+    );
+  };
+
+  const renamePlaylist = (playlist) => {
+    const nextName = window.prompt('Rename playlist:', playlist.name);
+    if (!nextName || !nextName.trim()) return;
+    setPlaylists((prev) =>
+      prev.map((p) => (p.id === playlist.id ? { ...p, name: nextName.trim() } : p))
+    );
+  };
+
+  const duplicatePlaylist = (playlist) => {
+    const copy = {
+      id: `list-${Date.now()}`,
+      name: `${playlist.name} (Copy)`,
+      tracks: [...playlist.tracks],
+    };
+    setPlaylists((prev) => [...prev, copy]);
+    setActivePlaylistId(copy.id);
+  };
+
+  const sharePlaylist = async (playlist) => {
+    const summary = `🎵 ${playlist.name} on Mucify (${playlist.tracks.length} tracks)\n` +
+      playlist.tracks.slice(0, 10).map((t, i) => `${i + 1}. ${t.title} — ${t.artist}`).join('\n');
+    try {
+      await navigator.clipboard.writeText(summary);
+      setShareToast('Copied playlist to clipboard!');
+      setTimeout(() => setShareToast(''), 2500);
+    } catch {
+      setShareToast('Share ready');
+      setTimeout(() => setShareToast(''), 2500);
+    }
+  };
+
   const handleToggleHiFi = () => {
     const next = !hifiEnabled;
     setHifiEnabled(next);
@@ -496,6 +596,34 @@ export default function App() {
     playTrackFromList(imported[0], imported);
     e.target.value = '';
   };
+
+  // Desktop Keyboard Shortcuts (Space, Arrows, /, M, L, F)
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      const tag = e.target?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (e.code === 'Space') {
+        e.preventDefault();
+        togglePlay();
+      } else if (e.key === '/') {
+        e.preventDefault();
+        setView('search');
+        setTimeout(() => searchInputRef.current?.focus(), 50);
+      } else if (e.key === 'ArrowRight') {
+        handleNext();
+      } else if (e.key === 'ArrowLeft') {
+        handlePrev();
+      } else if (e.key.toLowerCase() === 'm') {
+        setMuted((m) => !m);
+      } else if (e.key.toLowerCase() === 'l') {
+        setShowLyricsDrawer((s) => !s);
+      } else if (e.key.toLowerCase() === 'f' && currentTrack) {
+        setImmersiveMode((s) => !s);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [currentTrack, isPlaying, handleNext]);
 
   const activePlaylist = playlists.find((p) => p.id === activePlaylistId);
   const heroTrack = latestData.fullTracks[0] || latestData.chartTracks[0] || latestData.latestHits[0];
@@ -607,13 +735,24 @@ export default function App() {
                 <Heart size={16} fill={likedIds.has(track.id) ? '#f472b6' : 'none'} />
               </button>
               {playlistIdToRemove ? (
-                <button
-                  className="icon-btn"
-                  title="Remove from list"
-                  onClick={(e) => removeTrackFromPlaylist(playlistIdToRemove, track.id, e)}
-                >
-                  <Trash2 size={15} />
-                </button>
+                <>
+                  {i > 0 && (
+                    <button
+                      className="icon-btn"
+                      title="Move up"
+                      onClick={(e) => moveTrackUpInPlaylist(playlistIdToRemove, i, e)}
+                    >
+                      <ArrowUp size={14} />
+                    </button>
+                  )}
+                  <button
+                    className="icon-btn"
+                    title="Remove from list"
+                    onClick={(e) => removeTrackFromPlaylist(playlistIdToRemove, track.id, e)}
+                  >
+                    <Trash2 size={15} />
+                  </button>
+                </>
               ) : (
                 <button className="glass-circle-btn" style={{ width: 32, height: 32 }}>
                   {playingThis && isPlaying ? <Pause size={14} /> : <Play size={14} fill="#fff" />}
@@ -655,7 +794,17 @@ export default function App() {
             </div>
             <span>Mucify</span>
           </div>
-          <span className="hifi-pill">HI-FI</span>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            <span className="hifi-pill">HI-FI</span>
+            <button
+              className="glass-circle-btn"
+              style={{ width: 30, height: 30 }}
+              onClick={() => setShowProfileModal(true)}
+              title="Profile & Settings"
+            >
+              <User size={14} />
+            </button>
+          </div>
         </div>
 
         <nav className="nav-section">
@@ -792,7 +941,17 @@ export default function App() {
               <Disc3 size={17} />
             </div>
             <span>Mucify</span>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
             <span className="hifi-pill">HI-FI</span>
+            <button
+              className="glass-circle-btn"
+              style={{ width: 30, height: 30 }}
+              onClick={() => setShowProfileModal(true)}
+              title="Profile & Settings"
+            >
+              <User size={14} />
+            </button>
+          </div>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <button
@@ -818,6 +977,7 @@ export default function App() {
           <div className="search-box">
             <Search size={16} color="rgba(255,255,255,0.55)" />
             <input
+              ref={searchInputRef}
               value={searchQuery}
               onFocus={() => setView('search')}
               onChange={(e) => {
@@ -862,11 +1022,19 @@ export default function App() {
         </header>
 
         <div className="content-scroll" style={{ position: 'relative', zIndex: 2 }}>
+          <AnimatePresence mode="wait">
+          <motion.div
+            key={`${view}-${activePlaylistId || ''}`}
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -6 }}
+            transition={{ duration: 0.18 }}
+          >
           {view === 'home' && (
             <>
               <div style={{ marginBottom: 18 }}>
                 <div style={{ fontSize: 12.5, color: 'rgba(255,255,255,0.58)', fontWeight: 500, marginBottom: 4 }}>
-                  Your music. Your flow ✨
+                  Good to see you, {userName} ✨
                 </div>
                 <h1 style={{ margin: 0, fontSize: 30, fontWeight: 800, letterSpacing: '-0.03em' }}>
                   Listen to what moves you
@@ -994,7 +1162,15 @@ export default function App() {
                   {filteredDailyTracks.length} songs
                 </span>
               </div>
-              {renderTrackTable(filteredDailyTracks)}
+              {syncing && filteredDailyTracks.length === 0 ? (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                  {[1, 2, 3, 4].map((n) => (
+                    <div key={n} className="skeleton" style={{ height: 62 }} />
+                  ))}
+                </div>
+              ) : (
+                renderTrackTable(filteredDailyTracks)
+              )}
 
               {latestData.fullTracks.length > 0 && homeFilter === 'All' && (
                 <>
@@ -1166,7 +1342,7 @@ export default function App() {
               <div className="section-header">
                 <h3 className="section-title" style={{ fontSize: 17 }}>My Lists</h3>
               </div>
-              <div className="track-list">
+              <div className="track-list" style={{ marginBottom: 20 }}>
                 {playlists.map((pl) => (
                   <div
                     key={pl.id}
@@ -1203,6 +1379,61 @@ export default function App() {
                   </div>
                 ))}
               </div>
+
+              {followedArtists.length > 0 && (
+                <>
+                  <div className="section-header">
+                    <h3 className="section-title" style={{ fontSize: 17 }}>Followed Artists ({followedArtists.length})</h3>
+                  </div>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 20 }}>
+                    {followedArtists.map((artist) => (
+                      <button
+                        key={artist}
+                        className="genre-pill"
+                        onClick={() => {
+                          setSearchQuery(artist);
+                          setView('search');
+                        }}
+                      >
+                        {artist}
+                      </button>
+                    ))}
+                  </div>
+                </>
+              )}
+
+              {/* Listening Insights / Mucify Wrapped */}
+              <div
+                style={{
+                  marginTop: 14,
+                  padding: 16,
+                  borderRadius: 16,
+                  background: 'var(--gradient-violet)',
+                  border: '1px solid rgba(255,255,255,0.16)',
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 700, fontSize: 14, marginBottom: 10 }}>
+                  <BarChart3 size={16} color="#fcd34d" /> Listening Insights
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 10, fontSize: 12.5 }}>
+                  <div>
+                    <div style={{ color: 'rgba(255,255,255,0.65)' }}>Tracks Played</div>
+                    <div style={{ fontWeight: 800, fontSize: 18 }}>{stats.playsCount || 0}</div>
+                  </div>
+                  <div>
+                    <div style={{ color: 'rgba(255,255,255,0.65)' }}>Top Artist</div>
+                    <div style={{ fontWeight: 700, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                      {Object.entries(stats.artistCounts || {}).sort((a, b) => b[1] - a[1])[0]?.[0] || '—'}
+                    </div>
+                  </div>
+                  <div>
+                    <div style={{ color: 'rgba(255,255,255,0.65)' }}>Top Song</div>
+                    <div style={{ fontWeight: 700, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                      {Object.entries(stats.songCounts || {}).sort((a, b) => b[1] - a[1])[0]?.[0] || '—'}
+                    </div>
+                  </div>
+                </div>
+              </div>
             </>
           )}
 
@@ -1215,15 +1446,31 @@ export default function App() {
                     {activePlaylist.name}
                   </h2>
                 </div>
-                {activePlaylist.tracks.length > 0 && (
-                  <button
-                    className="btn-primary"
-                    onClick={() => playTrackFromList(activePlaylist.tracks[0], activePlaylist.tracks)}
-                  >
-                    <Play size={15} fill="#090812" /> Play List
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                  <button className="glass-circle-btn" style={{ width: 34, height: 34 }} onClick={() => renamePlaylist(activePlaylist)} title="Rename list">
+                    <Edit3 size={15} />
                   </button>
-                )}
+                  <button className="glass-circle-btn" style={{ width: 34, height: 34 }} onClick={() => duplicatePlaylist(activePlaylist)} title="Duplicate list">
+                    <Copy size={15} />
+                  </button>
+                  <button className="glass-circle-btn" style={{ width: 34, height: 34 }} onClick={() => sharePlaylist(activePlaylist)} title="Share list">
+                    <Share2 size={15} />
+                  </button>
+                  {activePlaylist.tracks.length > 0 && (
+                    <button
+                      className="btn-primary"
+                      onClick={() => playTrackFromList(activePlaylist.tracks[0], activePlaylist.tracks)}
+                    >
+                      <Play size={15} fill="#090812" /> Play List
+                    </button>
+                  )}
+                </div>
               </div>
+              {shareToast && (
+                <div style={{ marginBottom: 12, fontSize: 12.5, color: '#6ee7b7', fontWeight: 600 }}>
+                  {shareToast}
+                </div>
+              )}
               {activePlaylist.tracks.length === 0 ? (
                 <div style={{ color: 'rgba(255,255,255,0.6)' }}>
                   This list is empty. Click <ListPlus size={14} style={{ verticalAlign: 'middle' }} /> on any song to
@@ -1234,6 +1481,8 @@ export default function App() {
               )}
             </>
           )}
+          </motion.div>
+          </AnimatePresence>
         </div>
 
         {/* Hi-Fi EQ Drawer */}
@@ -1257,196 +1506,108 @@ export default function App() {
           currentTime={currentTime}
         />
 
-        {/* Immersive Now Playing Overlay (Image 1 & 2 inspired) */}
-        {immersiveMode && currentTrack && (
+        {/* Immersive Full-Screen Music Player */}
+        <FullPlayer
+          open={immersiveMode}
+          onClose={() => setImmersiveMode(false)}
+          currentTrack={currentTrack}
+          isPlaying={isPlaying}
+          onTogglePlay={togglePlay}
+          onPrev={handlePrev}
+          onNext={handleNext}
+          currentTime={currentTime}
+          duration={duration}
+          onSeek={(t) => {
+            if (audioRef.current) audioRef.current.currentTime = t;
+            setCurrentTime(t);
+          }}
+          shuffle={shuffle}
+          onToggleShuffle={() => setShuffle((s) => !s)}
+          repeatMode={repeatMode}
+          onCycleRepeat={() => setRepeatMode((m) => (m === 'off' ? 'all' : m === 'all' ? 'one' : 'off'))}
+          isLiked={currentTrack ? likedIds.has(currentTrack.id) : false}
+          onToggleLike={toggleLike}
+          onOpenAddMenu={(t) => setAddMenuTrack(t)}
+          onOpenLyrics={() => setShowLyricsDrawer(true)}
+          onOpenHiFi={() => setShowHiFiDrawer(true)}
+          hifiEnabled={hifiEnabled}
+          onToggleHiFi={handleToggleHiFi}
+          volume={volume}
+          muted={muted}
+          onVolumeChange={(v) => {
+            setMuted(false);
+            setVolume(v);
+          }}
+          onToggleMute={() => setMuted((m) => !m)}
+          audioRef={audioRef}
+          fallbackCover={FALLBACK_COVER}
+          sleepMinutesLeft={sleepMinutesLeft}
+          onCycleSleepTimer={() =>
+            setSleepMinutesLeft((m) => (m === 0 ? 15 : m <= 15 ? 30 : m <= 30 ? 60 : 0))
+          }
+          playbackRate={playbackRate}
+          onCyclePlaybackRate={() =>
+            setPlaybackRate((r) => (r === 1 ? 1.25 : r === 1.25 ? 1.5 : r === 1.5 ? 0.75 : 1))
+          }
+        />
+
+        {/* Profile & Audio Settings Modal */}
+        {showProfileModal && (
           <div
+            onClick={() => setShowProfileModal(false)}
             style={{
-              position: 'absolute',
+              position: 'fixed',
               inset: 0,
-              zIndex: 30,
-              background: '#090812',
-              display: 'flex',
-              flexDirection: 'column',
-              alignItems: 'center',
-              justifyContent: 'center',
-              padding: 32,
-              gap: 18,
-              overflow: 'hidden',
+              background: 'rgba(0,0,0,0.68)',
+              backdropFilter: 'blur(8px)',
+              zIndex: 55,
+              display: 'grid',
+              placeItems: 'center',
             }}
           >
             <div
+              onClick={(e) => e.stopPropagation()}
               style={{
-                position: 'absolute',
-                inset: -40,
-                backgroundImage: `url(${currentTrack.coverXl || currentTrack.cover})`,
-                backgroundSize: 'cover',
-                backgroundPosition: 'center',
-                filter: 'blur(55px) brightness(0.45) saturate(1.4)',
-                zIndex: 0,
-              }}
-            />
-
-            <div
-              style={{
-                position: 'relative',
-                zIndex: 2,
-                width: '100%',
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                maxWidth: 640,
+                width: 340,
+                background: 'rgba(22, 19, 36, 0.96)',
+                border: '1px solid rgba(255,255,255,0.16)',
+                borderRadius: 18,
+                padding: 22,
               }}
             >
-              <button className="glass-circle-btn" onClick={() => setImmersiveMode(false)}>
-                <Minimize2 size={18} />
-              </button>
-              <div
+              <h3 style={{ margin: '0 0 14px', fontSize: 16 }}>Profile & Preferences</h3>
+              <label style={{ display: 'block', fontSize: 12, color: 'rgba(255,255,255,0.6)', marginBottom: 6 }}>
+                Display Name
+              </label>
+              <input
+                value={userName}
+                onChange={(e) => setUserName(e.target.value)}
                 style={{
-                  display: 'flex',
-                  gap: 6,
-                  padding: 4,
-                  borderRadius: 999,
-                  background: 'rgba(255,255,255,0.1)',
+                  width: '100%',
+                  background: 'rgba(255,255,255,0.08)',
                   border: '1px solid rgba(255,255,255,0.16)',
+                  borderRadius: 10,
+                  padding: '8px 12px',
+                  color: '#fff',
+                  marginBottom: 14,
+                  outline: 'none',
                 }}
-              >
-                <button
-                  className={`filter-pill ${immersiveTab === 'song' ? 'active' : ''}`}
-                  style={{ padding: '5px 14px', fontSize: 12 }}
-                  onClick={() => setImmersiveTab('song')}
-                >
-                  Song
-                </button>
-                <button
-                  className={`filter-pill ${immersiveTab === 'visualizer' ? 'active' : ''}`}
-                  style={{ padding: '5px 14px', fontSize: 12 }}
-                  onClick={() => setImmersiveTab('visualizer')}
-                >
-                  Hi-Fi Wave
+              />
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+                <span style={{ fontSize: 13 }}>Hi-Fi DSP Engine</span>
+                <button className="btn-secondary" style={{ padding: '5px 12px', fontSize: 12 }} onClick={handleToggleHiFi}>
+                  {hifiEnabled ? 'ON' : 'OFF'}
                 </button>
               </div>
-              <button
-                className="glass-circle-btn"
-                onClick={() => setAddMenuTrack(currentTrack)}
-                title="Save to My List"
-              >
-                <ListPlus size={18} />
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
+                <span style={{ fontSize: 13 }}>Auto-Sync Latest (60s)</span>
+                <button className="btn-secondary" style={{ padding: '5px 12px', fontSize: 12 }} onClick={() => setAutoSync((v) => !v)}>
+                  {autoSync ? 'ON' : 'OFF'}
+                </button>
+              </div>
+              <button className="btn-primary" style={{ width: '100%', justifyContent: 'center' }} onClick={() => setShowProfileModal(false)}>
+                Done
               </button>
-            </div>
-
-            <div style={{ position: 'relative', zIndex: 2, textAlign: 'center', maxWidth: 520, width: '100%' }}>
-              {immersiveTab === 'song' ? (
-                <img
-                  src={currentTrack.coverXl || currentTrack.cover || FALLBACK_COVER}
-                  alt={currentTrack.title}
-                  onError={onImgError}
-                  style={{
-                    width: 240,
-                    height: 240,
-                    borderRadius: 24,
-                    objectFit: 'cover',
-                    border: '1px solid rgba(255,255,255,0.25)',
-                    boxShadow: '0 24px 65px rgba(0,0,0,0.65)',
-                    marginBottom: 14,
-                  }}
-                />
-              ) : (
-                <div style={{ marginBottom: 18 }}>
-                  <VisualizerCanvas isPlaying={isPlaying} height={180} />
-                </div>
-              )}
-
-              <span className="hifi-pill">{currentTrack.qualityLabel || 'HI-FI DSP'}</span>
-              <h2 style={{ margin: '10px 0 4px', fontSize: 28, fontWeight: 800 }}>{currentTrack.title}</h2>
-              <div style={{ color: 'rgba(255,255,255,0.7)', fontSize: 16, marginBottom: 18 }}>
-                {currentTrack.artist}
-              </div>
-
-              <div style={{ width: '100%', marginBottom: 14 }}>
-                <div className="progress-row" style={{ maxWidth: '100%' }}>
-                  <span>{formatTime(currentTime)}</span>
-                  <input
-                    type="range"
-                    className="range-slider"
-                    min={0}
-                    max={duration || 100}
-                    value={currentTime}
-                    onChange={(e) => {
-                      const t = parseFloat(e.target.value);
-                      if (audioRef.current) audioRef.current.currentTime = t;
-                      setCurrentTime(t);
-                    }}
-                  />
-                  <span>{formatTime(duration)}</span>
-                </div>
-              </div>
-
-              <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 16 }}>
-                <button
-                  className={`icon-btn ${shuffle ? 'active' : ''}`}
-                  onClick={() => setShuffle((s) => !s)}
-                >
-                  <Shuffle size={18} />
-                </button>
-                <button className="glass-circle-btn" onClick={handlePrev}>
-                  <SkipBack size={18} />
-                </button>
-                <button
-                  onClick={togglePlay}
-                  style={{
-                    width: 68,
-                    height: 68,
-                    borderRadius: '50%',
-                    border: '4px solid rgba(255,255,255,0.22)',
-                    background: '#fff',
-                    color: '#090812',
-                    display: 'grid',
-                    placeItems: 'center',
-                    cursor: 'pointer',
-                    boxShadow: '0 0 40px rgba(236, 72, 153, 0.55)',
-                  }}
-                >
-                  {isPlaying ? <Pause size={26} fill="#090812" /> : <Play size={26} fill="#090812" />}
-                </button>
-                <button className="glass-circle-btn" onClick={handleNext}>
-                  <SkipForward size={18} />
-                </button>
-                <button
-                  className={`icon-btn ${repeatMode !== 'off' ? 'active' : ''}`}
-                  onClick={() =>
-                    setRepeatMode((m) => (m === 'off' ? 'all' : m === 'all' ? 'one' : 'off'))
-                  }
-                  title={`Repeat: ${repeatMode}`}
-                >
-                  <Repeat size={18} />
-                  {repeatMode === 'one' && (
-                    <span style={{ fontSize: 10, marginLeft: 2, fontWeight: 800 }}>1</span>
-                  )}
-                </button>
-              </div>
-
-              <div style={{ display: 'flex', justifyContent: 'center', gap: 18, marginTop: 18 }}>
-                <button
-                  className="btn-secondary"
-                  style={{ padding: '7px 14px', fontSize: 12 }}
-                  onClick={() => {
-                    setImmersiveMode(false);
-                    setShowLyricsDrawer(true);
-                  }}
-                >
-                  <Mic2 size={14} /> Lyrics
-                </button>
-                <button
-                  className="btn-secondary"
-                  style={{ padding: '7px 14px', fontSize: 12 }}
-                  onClick={() => {
-                    setImmersiveMode(false);
-                    setShowHiFiDrawer(true);
-                  }}
-                >
-                  <Sliders size={14} /> Hi-Fi EQ
-                </button>
-              </div>
             </div>
           </div>
         )}
@@ -1495,6 +1656,18 @@ export default function App() {
           </div>
         )}
       </main>
+
+      {/* RIGHT-SIDE QUEUE & RECOMMENDATIONS PANEL (Desktop >= 1280px) */}
+      <QueuePanel
+        queue={queue}
+        queueIndex={queueIndex}
+        currentTrack={currentTrack}
+        recommendedTracks={latestData.fullTracks.length ? latestData.fullTracks : latestData.chartTracks}
+        onSelectQueueIndex={(idx) => setQueueIndex(idx)}
+        onRemoveFromQueue={(idx) => setQueue((prev) => prev.filter((_, i) => i !== idx))}
+        onPlayRecommended={playTrackFromList}
+        fallbackCover={FALLBACK_COVER}
+      />
 
       {/* MOBILE MINI-PLAYER */}
       {currentTrack && (
