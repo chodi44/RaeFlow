@@ -269,7 +269,7 @@ app.post('/api/auth/device-token', async (req, res) => {
   return res.json({ deviceToken, user: authUser });
 });
 
-// Cloud Sync: Load user playlists, likes, history, and profile from Neon Postgres
+// Cloud Sync: Load user playlists, likes, history, profile, and playback_state by email or user_id
 app.get('/api/user/state', async (req, res) => {
   if (!sql) return res.status(503).json({ error: 'Database not configured' });
   const authUser = await verifyAuthUser(req);
@@ -277,20 +277,30 @@ app.get('/api/user/state', async (req, res) => {
     return res.status(401).json({ error: 'Unauthorized' });
   }
   try {
-    const rows = await sql`
-      SELECT user_id, email, display_name, taste_languages, liked_tracks, recent_tracks,
-             downloaded_tracks, playlists, followed_artists, stats, updated_at
-      FROM raeflow_user_state
-      WHERE user_id = ${authUser.userId}
-      LIMIT 1
-    `;
+    const email = (authUser.email || '').trim().toLowerCase();
+    const rows = email
+      ? await sql`
+          SELECT user_id, email, display_name, taste_languages, liked_tracks, recent_tracks,
+                 downloaded_tracks, playlists, followed_artists, stats, playback_state, updated_at
+          FROM raeflow_user_state
+          WHERE LOWER(email) = ${email} OR user_id = ${authUser.userId}
+          ORDER BY (LOWER(email) = ${email}) DESC, updated_at DESC
+          LIMIT 1
+        `
+      : await sql`
+          SELECT user_id, email, display_name, taste_languages, liked_tracks, recent_tracks,
+                 downloaded_tracks, playlists, followed_artists, stats, playback_state, updated_at
+          FROM raeflow_user_state
+          WHERE user_id = ${authUser.userId}
+          LIMIT 1
+        `;
     return res.json({ state: rows[0] || null });
   } catch (err) {
     return res.status(500).json({ error: 'Failed to load cloud state', message: err.message });
   }
 });
 
-// Cloud Sync: Save user playlists, likes, history, and profile to Neon Postgres
+// Cloud Sync: Save user playlists, likes, history, and profile to Neon Postgres (unified by email)
 app.put('/api/user/state', async (req, res) => {
   if (!sql) return res.status(503).json({ error: 'Database not configured' });
   const authUser = await verifyAuthUser(req);
@@ -298,15 +308,17 @@ app.put('/api/user/state', async (req, res) => {
     return res.status(401).json({ error: 'Unauthorized' });
   }
   const b = req.body || {};
+  const email = (authUser.email || b.email || '').trim().toLowerCase();
+  const canonicalKey = email || authUser.userId;
   try {
     await sql`
       INSERT INTO raeflow_user_state (
         user_id, email, display_name, taste_languages, liked_tracks,
         recent_tracks, downloaded_tracks, playlists, followed_artists, stats, updated_at
       ) VALUES (
-        ${authUser.userId},
-        ${authUser.email || b.email || ''},
-        ${b.displayName || 'Music Lover'},
+        ${canonicalKey},
+        ${email},
+        ${b.displayName || (email ? email.split('@')[0] : 'Music Lover')},
         ${JSON.stringify(b.tasteLanguages || ['English', 'Hindi', 'Telugu'])}::jsonb,
         ${JSON.stringify(b.likedTracks || [])}::jsonb,
         ${JSON.stringify(b.recentTracks || [])}::jsonb,
@@ -331,6 +343,30 @@ app.put('/api/user/state', async (req, res) => {
     return res.json({ ok: true });
   } catch (err) {
     return res.status(500).json({ error: 'Failed to save cloud state', message: err.message });
+  }
+});
+
+// Cross-Device Playback Sync (Spotify Connect style)
+app.put('/api/user/playback', async (req, res) => {
+  if (!sql) return res.status(503).json({ error: 'Database not configured' });
+  const authUser = await verifyAuthUser(req);
+  if (!authUser || !authUser.userId) {
+    return res.status(401).json({ error: 'Unauthorized' });
+  }
+  const email = (authUser.email || '').trim().toLowerCase();
+  const canonicalKey = email || authUser.userId;
+  const playback = req.body?.playback || null;
+  try {
+    await sql`
+      INSERT INTO raeflow_user_state (user_id, email, playback_state, updated_at)
+      VALUES (${canonicalKey}, ${email}, ${JSON.stringify(playback)}::jsonb, NOW())
+      ON CONFLICT (user_id) DO UPDATE SET
+        playback_state = EXCLUDED.playback_state,
+        updated_at = NOW()
+    `;
+    return res.json({ ok: true });
+  } catch (err) {
+    return res.status(500).json({ error: 'Failed to sync playback', message: err.message });
   }
 });
 

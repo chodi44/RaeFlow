@@ -115,6 +115,19 @@ export default function App() {
   const [authSession, setAuthSession] = useState(null);
   const [showAuthModal, setShowAuthModal] = useState(false);
   const [cloudSyncStatus, setCloudSyncStatus] = useState('');
+  const [remotePlayback, setRemotePlayback] = useState(null);
+  const cloudLoadedRef = useRef(false);
+  const deviceIdRef = useRef(
+    (() => {
+      const existing = loadStorage('raeflow_device_id', null);
+      if (existing) return existing;
+      const id = `dev-${Math.random().toString(36).slice(2, 10)}`;
+      try {
+        localStorage.setItem('raeflow_device_id', JSON.stringify(id));
+      } catch {}
+      return id;
+    })()
+  );
   const preloadRef = useRef(null);
 
   // Music Data (Auto-updated)
@@ -286,15 +299,19 @@ export default function App() {
         return;
       }
       setAuthSession({ user: active.user });
-      if (active.user.name) setUserName(active.user.name);
-
       const res = await fetch('/api/user/state', {
         headers: { Authorization: `Bearer ${active.token}` },
       });
-      if (!res.ok) return;
+      if (!res.ok) {
+        cloudLoadedRef.current = true;
+        return;
+      }
       const { state } = await res.json();
       if (state) {
         if (state.display_name) setUserName(state.display_name);
+        else if (active.user.name) setUserName(active.user.name);
+        else if (active.user.email) setUserName(active.user.email.split('@')[0]);
+
         if (Array.isArray(state.taste_languages)) setTasteLanguages(state.taste_languages);
         if (Array.isArray(state.liked_tracks)) setLikedTracks(state.liked_tracks);
         if (Array.isArray(state.recent_tracks)) setRecentTracks(state.recent_tracks);
@@ -302,10 +319,17 @@ export default function App() {
         if (Array.isArray(state.playlists) && state.playlists.length > 0) setPlaylists(state.playlists);
         if (Array.isArray(state.followed_artists)) setFollowedArtists(state.followed_artists);
         if (state.stats) setStats(state.stats);
+        if (state.playback_state?.currentTrack && state.playback_state?.deviceId !== deviceIdRef.current) {
+          setRemotePlayback(state.playback_state);
+        }
         setCloudSyncStatus('Synced');
+      } else {
+        const fallbackName = active.user.name || (active.user.email ? active.user.email.split('@')[0] : 'Music Lover');
+        setUserName(fallbackName);
       }
+      cloudLoadedRef.current = true;
     } catch {
-      // Ignore if offline or unauthenticated
+      cloudLoadedRef.current = true;
     }
   }, [getActiveToken]);
 
@@ -313,9 +337,9 @@ export default function App() {
     loadCloudState();
   }, [loadCloudState]);
 
-  // Auto-save state to Neon Postgres when signed in (debounced 1.5s)
+  // Auto-save state to Neon Postgres when signed in (only AFTER cloud state loaded so we never overwrite!)
   useEffect(() => {
-    if (!authSession?.user) return;
+    if (!authSession?.user || !cloudLoadedRef.current) return;
     const timer = setTimeout(async () => {
       try {
         const active = await getActiveToken();
@@ -360,9 +384,81 @@ export default function App() {
 
   const handleSignOut = async () => {
     localStorage.removeItem('raeflow_device_auth');
-    await authClient.signOut().catch(() => {});
+    await authClient.signOut().catch(() => { });
+    cloudLoadedRef.current = false;
     setAuthSession(null);
+    setRemotePlayback(null);
     setCloudSyncStatus('');
+  };
+
+  // Sync current playback to Neon Postgres whenever track changes or every ~10s while playing
+  useEffect(() => {
+    if (!authSession?.user || !currentTrack) return;
+    const timer = setTimeout(async () => {
+      try {
+        const active = await getActiveToken();
+        if (!active?.token) return;
+        await fetch('/api/user/playback', {
+          method: 'PUT',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${active.token}`,
+          },
+          body: JSON.stringify({
+            playback: {
+              currentTrack,
+              currentTime,
+              isPlaying,
+              queue: queue.slice(0, 25),
+              queueIndex,
+              deviceId: deviceIdRef.current,
+              deviceLabel: isMobileBrowser ? 'Mobile' : 'Desktop',
+              updatedAt: Date.now(),
+            },
+          }),
+        });
+      } catch {}
+    }, 800);
+    return () => clearTimeout(timer);
+  }, [authSession?.user?.id, currentTrack?.id, isPlaying, Math.floor(currentTime / 10)]);
+
+  // Poll for playback from your other devices every 6 seconds when signed in
+  useEffect(() => {
+    if (!authSession?.user) return;
+    const id = setInterval(async () => {
+      try {
+        const active = await getActiveToken();
+        if (!active?.token) return;
+        const res = await fetch('/api/user/state', {
+          headers: { Authorization: `Bearer ${active.token}` },
+        });
+        if (!res.ok) return;
+        const { state } = await res.json();
+        const pb = state?.playback_state;
+        if (pb?.currentTrack && pb.deviceId !== deviceIdRef.current) {
+          setRemotePlayback(pb);
+        }
+        if (state?.display_name && state.display_name !== userName) {
+          setUserName(state.display_name);
+        }
+      } catch {}
+    }, 6000);
+    return () => clearInterval(id);
+  }, [authSession?.user?.id, getActiveToken, userName]);
+
+  const handleContinueRemotePlayback = () => {
+    if (!remotePlayback?.currentTrack) return;
+    const targetQueue = Array.isArray(remotePlayback.queue) && remotePlayback.queue.length
+      ? remotePlayback.queue
+      : [remotePlayback.currentTrack];
+    setQueue(targetQueue);
+    setQueueIndex(Math.max(0, remotePlayback.queueIndex || 0));
+    setTimeout(() => {
+      if (audioRef.current && remotePlayback.currentTime) {
+        audioRef.current.currentTime = remotePlayback.currentTime;
+      }
+    }, 450);
+    setRemotePlayback(null);
   };
 
   // Capture PWA Install Prompt (Chrome / Android / Edge)
@@ -1337,6 +1433,38 @@ export default function App() {
             >
               {view === 'home' && (
                 <>
+                  {remotePlayback?.currentTrack && (
+                    <div
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 12,
+                        padding: '10px 14px',
+                        borderRadius: 14,
+                        background: 'linear-gradient(135deg, rgba(16,185,129,0.18), rgba(6,182,212,0.15))',
+                        border: '1px solid rgba(52,211,153,0.35)',
+                        marginBottom: 16,
+                      }}
+                    >
+                      <div style={{ minWidth: 0 }}>
+                        <div style={{ fontSize: 11, fontWeight: 700, color: '#6ee7b7', textTransform: 'uppercase' }}>
+                          Playing on {remotePlayback.deviceLabel || 'another device'}
+                        </div>
+                        <div className="track-title" style={{ fontSize: 13.5 }}>
+                          {remotePlayback.currentTrack.title} — {remotePlayback.currentTrack.artist}
+                        </div>
+                      </div>
+                      <button
+                        className="btn-primary"
+                        style={{ padding: '7px 14px', fontSize: 12, flexShrink: 0 }}
+                        onClick={handleContinueRemotePlayback}
+                      >
+                        Play Here
+                      </button>
+                    </div>
+                  )}
+
                   <div style={{ marginBottom: 18 }}>
                     <div style={{ fontSize: 12.5, color: 'rgba(255,255,255,0.58)', fontWeight: 500, marginBottom: 4 }}>
                       Good to see you, {userName} ✨
