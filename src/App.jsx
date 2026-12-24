@@ -36,11 +36,13 @@ import {
 } from 'lucide-react';
 import { hifiEngine, EQ_PRESETS } from './audio/hifiEngine';
 import { inspectLocalAudioFile } from './audio/headerParser';
+import { authClient } from './auth/authClient';
 import HiFiDrawer from './components/HiFiDrawer';
 import LyricsDrawer from './components/LyricsDrawer';
 import MoodAssistant from './components/MoodAssistant';
 import QueuePanel from './components/QueuePanel';
 import FullPlayer from './components/FullPlayer';
+import AuthModal from './components/AuthModal';
 
 const GENRES = [
   'Pop',
@@ -110,6 +112,9 @@ export default function App() {
   const [crossfadeSec, setCrossfadeSec] = useState(() => loadStorage('mucify_crossfade', 0));
   const [masterTracks, setMasterTracks] = useState([]);
   const [installPrompt, setInstallPrompt] = useState(null);
+  const [authSession, setAuthSession] = useState(null);
+  const [showAuthModal, setShowAuthModal] = useState(false);
+  const [cloudSyncStatus, setCloudSyncStatus] = useState('');
   const preloadRef = useRef(null);
 
   // Music Data (Auto-updated)
@@ -239,6 +244,97 @@ export default function App() {
       .then((d) => setMasterTracks(d.masters || []))
       .catch(() => {});
   }, []);
+
+  // Load Neon Auth session & sync cloud state from Neon Postgres
+  const loadCloudState = useCallback(async () => {
+    try {
+      const { data: sessionData } = await authClient.getSession();
+      if (!sessionData?.user) {
+        setAuthSession(null);
+        return;
+      }
+      setAuthSession(sessionData);
+      if (sessionData.user.name) setUserName(sessionData.user.name);
+
+      const { data: tokenData } = await authClient.token();
+      const jwt = tokenData?.token;
+      if (!jwt) return;
+
+      const res = await fetch('/api/user/state', {
+        headers: { Authorization: `Bearer ${jwt}` },
+      });
+      if (!res.ok) return;
+      const { state } = await res.json();
+      if (state) {
+        if (state.display_name) setUserName(state.display_name);
+        if (Array.isArray(state.taste_languages)) setTasteLanguages(state.taste_languages);
+        if (Array.isArray(state.liked_tracks)) setLikedTracks(state.liked_tracks);
+        if (Array.isArray(state.recent_tracks)) setRecentTracks(state.recent_tracks);
+        if (Array.isArray(state.downloaded_tracks)) setDownloadedTracks(state.downloaded_tracks);
+        if (Array.isArray(state.playlists) && state.playlists.length > 0) setPlaylists(state.playlists);
+        if (Array.isArray(state.followed_artists)) setFollowedArtists(state.followed_artists);
+        if (state.stats) setStats(state.stats);
+        setCloudSyncStatus('Synced');
+      }
+    } catch {
+      // Ignore if offline or unauthenticated
+    }
+  }, []);
+
+  useEffect(() => {
+    loadCloudState();
+  }, [loadCloudState]);
+
+  // Auto-save state to Neon Postgres when signed in (debounced 1.5s)
+  useEffect(() => {
+    if (!authSession?.user) return;
+    const timer = setTimeout(async () => {
+      try {
+        const { data: tokenData } = await authClient.token();
+        const jwt = tokenData?.token;
+        if (!jwt) return;
+        setCloudSyncStatus('Saving...');
+        const res = await fetch('/api/user/state', {
+          method: 'PUT',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${jwt}`,
+          },
+          body: JSON.stringify({
+            email: authSession.user.email,
+            displayName: userName,
+            tasteLanguages,
+            likedTracks,
+            recentTracks,
+            downloadedTracks,
+            playlists,
+            followedArtists,
+            stats,
+          }),
+        });
+        if (res.ok) setCloudSyncStatus('Synced');
+      } catch {
+        setCloudSyncStatus('Offline');
+      }
+    }, 1500);
+    return () => clearTimeout(timer);
+  }, [
+    authSession?.user?.id,
+    userName,
+    tasteLanguages,
+    likedTracks,
+    recentTracks,
+    downloadedTracks,
+    playlists,
+    followedArtists,
+    stats,
+  ]);
+
+  const handleSignOut = async () => {
+    await authClient.signOut();
+    setAuthSession(null);
+    setCloudSyncStatus('');
+  };
 
   // Capture PWA Install Prompt (Chrome / Android / Edge)
   useEffect(() => {
@@ -1741,6 +1837,22 @@ export default function App() {
                     );
                   })}
                 </div>
+                <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginBottom: 14 }}>
+                  {authSession?.user ? (
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', width: '100%' }}>
+                      <span style={{ fontSize: 12.5, color: '#6ee7b7', fontWeight: 600 }}>
+                        Signed in as {authSession.user.email} {cloudSyncStatus ? `• ${cloudSyncStatus}` : ''}
+                      </span>
+                      <button className="btn-secondary" onClick={handleSignOut}>
+                        Sign Out
+                      </button>
+                    </div>
+                  ) : (
+                    <button className="btn-primary" onClick={() => setShowAuthModal(true)}>
+                      <User size={15} /> Sign In / Sign Up (Email OTP)
+                    </button>
+                  )}
+                </div>
                 <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
                   <button className="btn-secondary" onClick={() => setShowHiFiDrawer(true)}>
                     <Sliders size={15} /> Open Hi-Res Audio & EQ
@@ -1962,7 +2074,26 @@ export default function App() {
                   })}
                 </div>
               </div>
-              <button className="btn-primary" style={{ width: '100%', justifyContent: 'center' }} onClick={() => setShowProfileModal(false)}>
+              <div style={{ display: 'flex', gap: 8, marginBottom: 14 }}>
+                {authSession?.user ? (
+                  <button className="btn-secondary" style={{ width: '100%', justifyContent: 'space-between' }} onClick={handleSignOut}>
+                    <span style={{ fontSize: 12 }}>{authSession.user.email}</span>
+                    <span style={{ fontSize: 11, color: '#f472b6' }}>Sign Out</span>
+                  </button>
+                ) : (
+                  <button
+                    className="btn-primary"
+                    style={{ width: '100%', justifyContent: 'center' }}
+                    onClick={() => {
+                      setShowProfileModal(false);
+                      setShowAuthModal(true);
+                    }}
+                  >
+                    Sign In / Sign Up (Email OTP)
+                  </button>
+                )}
+              </div>
+              <button className="btn-secondary" style={{ width: '100%', justifyContent: 'center' }} onClick={() => setShowProfileModal(false)}>
                 Done
               </button>
             </div>
@@ -2299,6 +2430,11 @@ export default function App() {
         queueIndex={queueIndex}
         onSelectQueueIndex={(idx) => setQueueIndex(idx)}
         onRemoveFromQueue={(idx) => setQueue((prev) => prev.filter((_, i) => i !== idx))}
+      />
+      <AuthModal
+        open={showAuthModal}
+        onClose={() => setShowAuthModal(false)}
+        onAuthSuccess={loadCloudState}
       />
     </div>
   );

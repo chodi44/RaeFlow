@@ -5,7 +5,31 @@ import path from 'node:path';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import forge from 'node-forge';
+import 'dotenv/config';
+import { neon } from '@neondatabase/serverless';
+import { createRemoteJWKSet, jwtVerify } from 'jose';
 import { inspectAudioFile } from './hifiMetadata.js';
+
+const JWKS_URL =
+  process.env.NEON_AUTH_JWKS_URL ||
+  'https://ep-lively-frost-brr31mjb.neonauth.c-6.ap-southeast-1.aws.neon.tech/neondb/auth/.well-known/jwks.json';
+const jwks = createRemoteJWKSet(new URL(JWKS_URL));
+const sql = process.env.DATABASE_URL ? neon(process.env.DATABASE_URL) : null;
+
+async function verifyAuthUser(req) {
+  const header = req.headers.authorization || '';
+  const token = header.startsWith('Bearer ') ? header.slice(7).trim() : '';
+  if (!token) return null;
+  try {
+    const { payload } = await jwtVerify(token, jwks);
+    return {
+      userId: String(payload.sub || ''),
+      email: payload.email ? String(payload.email) : '',
+    };
+  } catch {
+    return null;
+  }
+}
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -201,7 +225,72 @@ function normalizeItunesTrack(t) {
 }
 
 app.get('/api/health', (_req, res) => {
-  res.json({ ok: true, service: 'mucify-api', time: new Date().toISOString() });
+  res.json({ ok: true, service: 'raeflow-api', db: Boolean(sql), time: new Date().toISOString() });
+});
+
+// Cloud Sync: Load user playlists, likes, history, and profile from Neon Postgres
+app.get('/api/user/state', async (req, res) => {
+  if (!sql) return res.status(503).json({ error: 'Database not configured' });
+  const authUser = await verifyAuthUser(req);
+  if (!authUser || !authUser.userId) {
+    return res.status(401).json({ error: 'Unauthorized' });
+  }
+  try {
+    const rows = await sql`
+      SELECT user_id, email, display_name, taste_languages, liked_tracks, recent_tracks,
+             downloaded_tracks, playlists, followed_artists, stats, updated_at
+      FROM raeflow_user_state
+      WHERE user_id = ${authUser.userId}
+      LIMIT 1
+    `;
+    return res.json({ state: rows[0] || null });
+  } catch (err) {
+    return res.status(500).json({ error: 'Failed to load cloud state', message: err.message });
+  }
+});
+
+// Cloud Sync: Save user playlists, likes, history, and profile to Neon Postgres
+app.put('/api/user/state', async (req, res) => {
+  if (!sql) return res.status(503).json({ error: 'Database not configured' });
+  const authUser = await verifyAuthUser(req);
+  if (!authUser || !authUser.userId) {
+    return res.status(401).json({ error: 'Unauthorized' });
+  }
+  const b = req.body || {};
+  try {
+    await sql`
+      INSERT INTO raeflow_user_state (
+        user_id, email, display_name, taste_languages, liked_tracks,
+        recent_tracks, downloaded_tracks, playlists, followed_artists, stats, updated_at
+      ) VALUES (
+        ${authUser.userId},
+        ${authUser.email || b.email || ''},
+        ${b.displayName || 'Music Lover'},
+        ${JSON.stringify(b.tasteLanguages || ['English', 'Hindi', 'Telugu'])}::jsonb,
+        ${JSON.stringify(b.likedTracks || [])}::jsonb,
+        ${JSON.stringify(b.recentTracks || [])}::jsonb,
+        ${JSON.stringify(b.downloadedTracks || [])}::jsonb,
+        ${JSON.stringify(b.playlists || [])}::jsonb,
+        ${JSON.stringify(b.followedArtists || [])}::jsonb,
+        ${JSON.stringify(b.stats || { playsCount: 0, artistCounts: {}, songCounts: {} })}::jsonb,
+        NOW()
+      )
+      ON CONFLICT (user_id) DO UPDATE SET
+        email = EXCLUDED.email,
+        display_name = EXCLUDED.display_name,
+        taste_languages = EXCLUDED.taste_languages,
+        liked_tracks = EXCLUDED.liked_tracks,
+        recent_tracks = EXCLUDED.recent_tracks,
+        downloaded_tracks = EXCLUDED.downloaded_tracks,
+        playlists = EXCLUDED.playlists,
+        followed_artists = EXCLUDED.followed_artists,
+        stats = EXCLUDED.stats,
+        updated_at = NOW()
+    `;
+    return res.json({ ok: true });
+  } catch (err) {
+    return res.status(500).json({ error: 'Failed to save cloud state', message: err.message });
+  }
 });
 
 // Auto-updating Latest & Trending Music
