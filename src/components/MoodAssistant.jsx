@@ -25,7 +25,7 @@ function inferSearchFromText(text) {
   if (/love|romantic|date|crush/.test(lower)) return { query: 'romantic love hits', reply: 'Setting the mood with smooth romantic favorites.' };
   if (/study|work|code|focus|read/.test(lower)) return { query: 'lo-fi instrumental focus', reply: 'Dialing in distraction-free Lo-Fi and instrumental flow.' };
   if (/happy|party|celebrate|dance/.test(lower)) return { query: 'upbeat dance pop', reply: 'Turning up the vibe with upbeat feel-good anthems!' };
-  return { query: text, reply: `Searching Mucify Hi-Fi for “${text}” and building your custom mix.` };
+  return { query: text, reply: `Searching RaeFlow Hi-Fi for “${text}” and building your custom mix.` };
 }
 
 function speakAiDj(message, selectedVoiceUri) {

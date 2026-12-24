@@ -1,6 +1,6 @@
 {
-  "name": "Mucify Hi-Fi Music",
-  "short_name": "Mucify",
+  "name": "RaeFlow Hi-Fi Music",
+  "short_name": "RaeFlow",
   "description": "Hi-Fi music streaming with auto-updating charts, AI Mood, and 10-band EQ",
   "start_url": "/",
   "display": "standalone",
