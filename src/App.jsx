@@ -190,9 +190,11 @@ export default function App() {
     []
   );
 
-  // Extract unique trending artists from live data
+  // Extract unique trending artists from live data (full tracks when fullOnly is ON)
   const trendingArtists = useMemo(() => {
-    const combined = [...latestData.chartTracks, ...latestData.fullTracks, ...latestData.latestHits];
+    const combined = fullOnly
+      ? latestData.fullTracks
+      : [...latestData.fullTracks, ...latestData.chartTracks, ...latestData.latestHits];
     const seen = new Set();
     const list = [];
     for (const t of combined) {
@@ -1516,7 +1518,9 @@ export default function App() {
                         <button
                           className="btn-primary"
                           onClick={() => {
-                            const mix = [...latestData.fullTracks, ...latestData.chartTracks];
+                            const mix = fullOnly
+                              ? latestData.fullTracks
+                              : [...latestData.fullTracks, ...latestData.chartTracks];
                             if (mix.length) playTrackFromList(mix[0], mix);
                           }}
                         >
