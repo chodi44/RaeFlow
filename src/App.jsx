@@ -242,7 +242,7 @@ export default function App() {
     fetch('/api/hifi/masters')
       .then((r) => r.json())
       .then((d) => setMasterTracks(d.masters || []))
-      .catch(() => {});
+      .catch(() => { });
   }, []);
 
   // Load Neon Auth session or 90-day persistent device token & sync cloud state
@@ -595,7 +595,7 @@ export default function App() {
     if (!queue.length) return;
     if (repeatMode === 'one' && audioRef.current) {
       audioRef.current.currentTime = 0;
-      audioRef.current.play().catch(() => {});
+      audioRef.current.play().catch(() => { });
       return;
     }
     let nextIdx = -1;
@@ -617,7 +617,7 @@ export default function App() {
             ? nextTrack.previewUrl
             : `/api/music/stream-proxy?url=${encodeURIComponent(nextTrack.previewUrl)}`;
         audioRef.current.src = nextUrl;
-        audioRef.current.play().catch(() => {});
+        audioRef.current.play().catch(() => { });
       }
       setQueueIndex(nextIdx);
     } else {
@@ -652,7 +652,7 @@ export default function App() {
     navigator.mediaSession.playbackState = isPlaying ? 'playing' : 'paused';
 
     navigator.mediaSession.setActionHandler('play', () => {
-      audioRef.current?.play().then(() => setIsPlaying(true)).catch(() => {});
+      audioRef.current?.play().then(() => setIsPlaying(true)).catch(() => { });
     });
     navigator.mediaSession.setActionHandler('pause', () => {
       audioRef.current?.pause();
@@ -689,7 +689,7 @@ export default function App() {
       if (isPlaying) {
         if (!isMobileBrowser) hifiEngine.resume();
         if (audioRef.current && audioRef.current.paused) {
-          audioRef.current.play().catch(() => {});
+          audioRef.current.play().catch(() => { });
         }
       }
     };
@@ -712,7 +712,7 @@ export default function App() {
       const cacheUrl = track.previewUrl.startsWith('/api/')
         ? track.previewUrl
         : `/api/music/stream-proxy?url=${encodeURIComponent(track.previewUrl)}`;
-      caches.open('raeflow-offline-v1').then((c) => c.add(cacheUrl).catch(() => {}));
+      caches.open('raeflow-offline-v1').then((c) => c.add(cacheUrl).catch(() => { }));
     }
 
     const a = document.createElement('a');
@@ -1247,16 +1247,16 @@ export default function App() {
             </div>
             <span>RaeFlow</span>
             <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-            <span className="hifi-pill">HI-FI</span>
-            <button
-              className="glass-circle-btn"
-              style={{ width: 30, height: 30 }}
-              onClick={() => setShowProfileModal(true)}
-              title="Profile & Settings"
-            >
-              <User size={14} />
-            </button>
-          </div>
+              <span className="hifi-pill">HI-FI</span>
+              <button
+                className="glass-circle-btn"
+                style={{ width: 30, height: 30 }}
+                onClick={() => setShowProfileModal(true)}
+                title="Profile & Settings"
+              >
+                <User size={14} />
+              </button>
+            </div>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <button
@@ -1328,674 +1328,674 @@ export default function App() {
 
         <div className="content-scroll" style={{ position: 'relative', zIndex: 2 }}>
           <AnimatePresence mode="wait">
-          <motion.div
-            key={`${view}-${activePlaylistId || ''}`}
-            initial={{ opacity: 0, y: 8 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -6 }}
-            transition={{ duration: 0.18 }}
-          >
-          {view === 'home' && (
-            <>
-              <div style={{ marginBottom: 18 }}>
-                <div style={{ fontSize: 12.5, color: 'rgba(255,255,255,0.58)', fontWeight: 500, marginBottom: 4 }}>
-                  Good to see you, {userName} ✨
-                </div>
-                <h1 style={{ margin: 0, fontSize: 30, fontWeight: 800, letterSpacing: '-0.03em' }}>
-                  Listen to what moves you
-                </h1>
-              </div>
-
-              <div className="filter-pills">
-                {HOME_FILTERS.map((f) => (
-                  <button
-                    key={f}
-                    className={`filter-pill ${homeFilter === f ? 'active' : ''}`}
-                    onClick={() => setHomeFilter(f)}
-                  >
-                    {f}
-                  </button>
-                ))}
-                <button
-                  className={`filter-pill ${fullOnly ? 'active' : ''}`}
-                  onClick={() => setFullOnly((v) => !v)}
-                  style={{ marginLeft: 'auto', fontSize: 12 }}
-                >
-                  {fullOnly ? 'Full Songs Only: ON' : 'Full Songs Only: OFF'}
-                </button>
-              </div>
-
-              {/* Curated & Trending Hero Card */}
-              <section className="curated-hero">
-                <div style={{ position: 'relative', zIndex: 2 }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
-                    <span className="hifi-pill">CURATED & TRENDING</span>
-                    {latestData.updatedAt && (
-                      <span style={{ fontSize: 11.5, color: 'rgba(255,255,255,0.65)' }}>
-                        Updated {new Date(latestData.updatedAt).toLocaleTimeString()}
-                      </span>
-                    )}
-                  </div>
-                  <h2 style={{ margin: '0 0 6px', fontSize: 24, fontWeight: 800, letterSpacing: '-0.02em' }}>
-                    Discover Weekly • Hi-Fi Mix
-                  </h2>
-                  <p style={{ margin: '0 0 18px', color: 'rgba(255,255,255,0.78)', fontSize: 13.5, maxWidth: 460 }}>
-                    {heroTrack
-                      ? `Featuring "${heroTrack.title}" by ${heroTrack.artist} and live global chart toppers.`
-                      : 'Loading fresh global Hi-Fi tracks and latest releases...'}
-                  </p>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                    <button
-                      className="btn-primary"
-                      onClick={() => {
-                        const mix = [...latestData.fullTracks, ...latestData.chartTracks];
-                        if (mix.length) playTrackFromList(mix[0], mix);
-                      }}
-                    >
-                      <Play size={16} fill="#090812" /> Play Mix
-                    </button>
-                    {heroTrack && (
-                      <>
-                        <button className="glass-circle-btn" onClick={(e) => toggleLike(heroTrack, e)} title="Like">
-                          <Heart
-                            size={17}
-                            fill={likedIds.has(heroTrack.id) ? '#f472b6' : 'none'}
-                            color={likedIds.has(heroTrack.id) ? '#f472b6' : '#fff'}
-                          />
-                        </button>
-                        <button
-                          className="glass-circle-btn"
-                          onClick={() => setAddMenuTrack(heroTrack)}
-                          title="Add to My List"
-                        >
-                          <ListPlus size={17} />
-                        </button>
-                      </>
-                    )}
-                  </div>
-                </div>
-                {heroTrack && (
-                  <div className="hero-art-stack">
-                    <img src={heroTrack.coverXl || heroTrack.cover || FALLBACK_COVER} alt={heroTrack.title} onError={onImgError} />
-                  </div>
-                )}
-              </section>
-
-              {/* Trending Artists (Image 2 inspired) */}
-              {trendingArtists.length > 0 && (
+            <motion.div
+              key={`${view}-${activePlaylistId || ''}`}
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -6 }}
+              transition={{ duration: 0.18 }}
+            >
+              {view === 'home' && (
                 <>
-                  <div className="section-header">
-                    <h2 className="section-title">Trending Artists</h2>
-                    <span style={{ fontSize: 12, color: 'rgba(255,255,255,0.5)' }}>Live Charts</span>
+                  <div style={{ marginBottom: 18 }}>
+                    <div style={{ fontSize: 12.5, color: 'rgba(255,255,255,0.58)', fontWeight: 500, marginBottom: 4 }}>
+                      Good to see you, {userName} ✨
+                    </div>
+                    <h1 style={{ margin: 0, fontSize: 30, fontWeight: 800, letterSpacing: '-0.03em' }}>
+                      Listen to what moves you
+                    </h1>
                   </div>
-                  <div className="artists-row">
-                    {trendingArtists.map((art) => {
-                      const isFollowing = followedSet.has(art.name);
-                      return (
-                        <div
-                          key={art.name}
-                          className="artist-card"
+
+                  <div className="filter-pills">
+                    {HOME_FILTERS.map((f) => (
+                      <button
+                        key={f}
+                        className={`filter-pill ${homeFilter === f ? 'active' : ''}`}
+                        onClick={() => setHomeFilter(f)}
+                      >
+                        {f}
+                      </button>
+                    ))}
+                    <button
+                      className={`filter-pill ${fullOnly ? 'active' : ''}`}
+                      onClick={() => setFullOnly((v) => !v)}
+                      style={{ marginLeft: 'auto', fontSize: 12 }}
+                    >
+                      {fullOnly ? 'Full Songs Only: ON' : 'Full Songs Only: OFF'}
+                    </button>
+                  </div>
+
+                  {/* Curated & Trending Hero Card */}
+                  <section className="curated-hero">
+                    <div style={{ position: 'relative', zIndex: 2 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
+                        <span className="hifi-pill">CURATED & TRENDING</span>
+                        {latestData.updatedAt && (
+                          <span style={{ fontSize: 11.5, color: 'rgba(255,255,255,0.65)' }}>
+                            Updated {new Date(latestData.updatedAt).toLocaleTimeString()}
+                          </span>
+                        )}
+                      </div>
+                      <h2 style={{ margin: '0 0 6px', fontSize: 24, fontWeight: 800, letterSpacing: '-0.02em' }}>
+                        Discover Weekly • Hi-Fi Mix
+                      </h2>
+                      <p style={{ margin: '0 0 18px', color: 'rgba(255,255,255,0.78)', fontSize: 13.5, maxWidth: 460 }}>
+                        {heroTrack
+                          ? `Featuring "${heroTrack.title}" by ${heroTrack.artist} and live global chart toppers.`
+                          : 'Loading fresh global Hi-Fi tracks and latest releases...'}
+                      </p>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                        <button
+                          className="btn-primary"
                           onClick={() => {
-                            setSearchQuery(art.name);
-                            setView('search');
+                            const mix = [...latestData.fullTracks, ...latestData.chartTracks];
+                            if (mix.length) playTrackFromList(mix[0], mix);
                           }}
                         >
-                          <img src={art.cover || FALLBACK_COVER} alt={art.name} loading="lazy" onError={onImgError} />
-                          <div className="track-title" style={{ width: '100%' }}>
-                            {art.name}
-                          </div>
-                          <div style={{ fontSize: 11.5, color: 'rgba(255,255,255,0.5)' }}>{art.source}</div>
-                          <button
-                            className={`follow-pill ${isFollowing ? 'following' : ''}`}
-                            onClick={(e) => toggleFollowArtist(art.name, e)}
-                          >
-                            {isFollowing ? 'Following' : 'Follow'}
-                          </button>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </>
-              )}
-
-              {/* Top Daily Playlists / Tracks */}
-              <div className="section-header">
-                <h2 className="section-title">
-                  {homeFilter === 'All' ? 'Top Daily Tracks' : `${homeFilter} Tracks`}
-                </h2>
-                <span style={{ fontSize: 12, color: 'rgba(255,255,255,0.5)' }}>
-                  {filteredDailyTracks.length} songs
-                </span>
-              </div>
-              {syncing && filteredDailyTracks.length === 0 ? (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                  {[1, 2, 3, 4].map((n) => (
-                    <div key={n} className="skeleton" style={{ height: 62 }} />
-                  ))}
-                </div>
-              ) : (
-                renderTrackTable(filteredDailyTracks)
-              )}
-
-              {latestData.fullTracks.length > 0 && homeFilter === 'All' && (
-                <>
-                  <div className="section-header">
-                    <h2 className="section-title">New Releases & Full Tracks</h2>
-                    <span className="hifi-pill">FULL 320K</span>
-                  </div>
-                  {renderTrackCards(latestData.fullTracks.slice(0, 10), true)}
-                </>
-              )}
-
-              {recentTracks.length > 0 && homeFilter === 'All' && (
-                <>
-                  <div className="section-header">
-                    <h2 className="section-title">Recently Played</h2>
-                    <span style={{ fontSize: 12, color: 'rgba(255,255,255,0.5)' }}>Jump back in</span>
-                  </div>
-                  {renderTrackCards(recentTracks.slice(0, 8), true)}
-                </>
-              )}
-            </>
-          )}
-
-          {view === 'mood' && (
-            <MoodAssistant
-              onPlayMoodTracks={(tracks) => {
-                playTrackFromList(tracks[0], tracks);
-              }}
-              onSaveAsPlaylist={(name, tracks) => {
-                const newList = {
-                  id: `list-${Date.now()}`,
-                  name,
-                  note: 'Generated by RaeFlow AI',
-                  tracks: [...tracks],
-                };
-                setPlaylists((prev) => [...prev, newList]);
-                setActivePlaylistId(newList.id);
-                setView('playlist');
-              }}
-              onVoiceCommand={(cmd) => {
-                if (cmd === 'pause') {
-                  audioRef.current?.pause();
-                  setIsPlaying(false);
-                } else if (cmd === 'play') {
-                  audioRef.current?.play().then(() => setIsPlaying(true)).catch(() => {});
-                } else if (cmd === 'next') {
-                  handleNext();
-                } else if (cmd === 'prev') {
-                  handlePrev();
-                }
-              }}
-            />
-          )}
-
-          {view === 'explore' && (
-            <>
-              <h2 className="section-title" style={{ marginBottom: 14 }}>
-                Explore by Genre & Mood
-              </h2>
-              <div className="genre-pills">
-                {GENRES.map((g) => (
-                  <button
-                    key={g}
-                    className={`genre-pill ${selectedGenre === g ? 'active' : ''}`}
-                    onClick={() => setSelectedGenre(g)}
-                  >
-                    {g}
-                  </button>
-                ))}
-              </div>
-              {genreLoading ? (
-                <div style={{ color: 'rgba(255,255,255,0.6)', padding: 24 }}>
-                  Loading {selectedGenre} Hi-Fi tracks...
-                </div>
-              ) : (
-                renderTrackCards(genreTracks)
-              )}
-            </>
-          )}
-
-          {view === 'search' && (
-            <>
-              <h2 className="section-title" style={{ marginBottom: 14 }}>
-                {searchQuery ? `Results for “${searchQuery}”` : 'Search All Music'}
-              </h2>
-              {!searchQuery ? (
-                <div style={{ color: 'rgba(255,255,255,0.6)', fontSize: 14 }}>
-                  Type an artist, song, or album above to search across Audius, Deezer, and Apple Music.
-                </div>
-              ) : searchLoading ? (
-                <div style={{ color: 'rgba(255,255,255,0.6)', padding: 20 }}>Searching all music catalogs...</div>
-              ) : searchResults.length === 0 ? (
-                <div style={{ color: 'rgba(255,255,255,0.6)', padding: 20 }}>
-                  No tracks found for “{searchQuery}”.
-                </div>
-              ) : (
-                renderTrackTable(searchResults)
-              )}
-            </>
-          )}
-
-          {view === 'liked' && (
-            <>
-              <div className="section-header" style={{ marginTop: 0 }}>
-                <h2 className="section-title">Liked Songs ({likedTracks.length})</h2>
-                {likedTracks.length > 0 && (
-                  <button className="btn-primary" onClick={() => playTrackFromList(likedTracks[0], likedTracks)}>
-                    <Play size={15} fill="#090812" /> Play All
-                  </button>
-                )}
-              </div>
-              {likedTracks.length === 0 ? (
-                <div style={{ color: 'rgba(255,255,255,0.6)' }}>
-                  Tap the heart icon on any track to save it here.
-                </div>
-              ) : (
-                renderTrackTable(likedTracks)
-              )}
-            </>
-          )}
-
-          {view === 'recent' && (
-            <>
-              <h2 className="section-title" style={{ marginBottom: 14 }}>
-                Recently Played
-              </h2>
-              {recentTracks.length === 0 ? (
-                <div style={{ color: 'rgba(255,255,255,0.6)' }}>
-                  Your recently played tracks will appear here.
-                </div>
-              ) : (
-                renderTrackTable(recentTracks)
-              )}
-            </>
-          )}
-
-          {view === 'downloaded' && (
-            <>
-              <div className="section-header" style={{ marginTop: 0 }}>
-                <h2 className="section-title">Downloaded Music ({downloadedTracks.length})</h2>
-                {downloadedTracks.length > 0 && (
-                  <button className="btn-primary" onClick={() => playTrackFromList(downloadedTracks[0], downloadedTracks)}>
-                    <Play size={15} fill="#090812" /> Play All
-                  </button>
-                )}
-              </div>
-              {downloadedTracks.length === 0 ? (
-                <div style={{ color: 'rgba(255,255,255,0.6)' }}>
-                  Tap the Download icon on any song to save it to your device and offline library.
-                </div>
-              ) : (
-                renderTrackTable(downloadedTracks)
-              )}
-            </>
-          )}
-
-          {view === 'library' && (
-            <>
-              <div className="section-header" style={{ marginTop: 0 }}>
-                <h2 className="section-title">Your Music Library</h2>
-                <button
-                  className="btn-secondary"
-                  style={{ padding: '7px 12px', fontSize: 12 }}
-                  onClick={() => fileInputRef.current?.click()}
-                >
-                  <Upload size={14} /> Local MP3/FLAC
-                </button>
-                <button
-                  className="btn-primary"
-                  style={{ padding: '7px 14px', fontSize: 12 }}
-                  onClick={() => setShowNewListInput((s) => !s)}
-                >
-                  <Plus size={14} /> New List
-                </button>
-              </div>
-
-              {showNewListInput && (
-                <form onSubmit={createPlaylist} style={{ display: 'flex', gap: 8, marginBottom: 16 }}>
-                  <input
-                    autoFocus
-                    value={newListName}
-                    onChange={(e) => setNewListName(e.target.value)}
-                    placeholder="Playlist name..."
-                    style={{
-                      flex: 1,
-                      background: 'rgba(255,255,255,0.08)',
-                      border: '1px solid rgba(255,255,255,0.18)',
-                      borderRadius: 12,
-                      padding: '9px 12px',
-                      color: '#fff',
-                      fontSize: 13.5,
-                      outline: 'none',
-                    }}
-                  />
-                  <button type="submit" className="btn-primary" style={{ padding: '8px 16px', fontSize: 13 }}>
-                    Create
-                  </button>
-                </form>
-              )}
-
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginBottom: 20 }}>
-                <button
-                  className="track-card"
-                  style={{ textAlign: 'left', padding: 14 }}
-                  onClick={() => setView('liked')}
-                >
-                  <Heart size={20} color="#f472b6" fill="#f472b6" />
-                  <div className="track-title" style={{ marginTop: 8 }}>Liked Songs</div>
-                  <div className="track-artist">{likedTracks.length} tracks</div>
-                </button>
-                <button
-                  className="track-card"
-                  style={{ textAlign: 'left', padding: 14 }}
-                  onClick={() => setView('recent')}
-                >
-                  <Clock size={20} color="#34d399" />
-                  <div className="track-title" style={{ marginTop: 8 }}>Recently Played</div>
-                  <div className="track-artist">{recentTracks.length} tracks</div>
-                </button>
-                <button
-                  className="track-card"
-                  style={{ textAlign: 'left', padding: 14 }}
-                  onClick={() => setView('downloaded')}
-                >
-                  <Download size={20} color="#60a5fa" />
-                  <div className="track-title" style={{ marginTop: 8 }}>Downloaded</div>
-                  <div className="track-artist">{downloadedTracks.length} tracks</div>
-                </button>
-              </div>
-
-              <div className="section-header">
-                <h3 className="section-title" style={{ fontSize: 17 }}>My Lists</h3>
-              </div>
-              <div className="track-list" style={{ marginBottom: 20 }}>
-                {playlists.map((pl) => (
-                  <div
-                    key={pl.id}
-                    className="track-row"
-                    style={{ gridTemplateColumns: '42px 1fr auto' }}
-                    onClick={() => {
-                      setActivePlaylistId(pl.id);
-                      setView('playlist');
-                    }}
-                  >
-                    <div
-                      style={{
-                        width: 42,
-                        height: 42,
-                        borderRadius: 10,
-                        background: 'var(--gradient-violet)',
-                        display: 'grid',
-                        placeItems: 'center',
-                      }}
-                    >
-                      <ListMusic size={18} color="#fff" />
+                          <Play size={16} fill="#090812" /> Play Mix
+                        </button>
+                        {heroTrack && (
+                          <>
+                            <button className="glass-circle-btn" onClick={(e) => toggleLike(heroTrack, e)} title="Like">
+                              <Heart
+                                size={17}
+                                fill={likedIds.has(heroTrack.id) ? '#f472b6' : 'none'}
+                                color={likedIds.has(heroTrack.id) ? '#f472b6' : '#fff'}
+                              />
+                            </button>
+                            <button
+                              className="glass-circle-btn"
+                              onClick={() => setAddMenuTrack(heroTrack)}
+                              title="Add to My List"
+                            >
+                              <ListPlus size={17} />
+                            </button>
+                          </>
+                        )}
+                      </div>
                     </div>
-                    <div style={{ minWidth: 0 }}>
-                      <div className="track-title">{pl.name}</div>
-                      <div className="track-artist">{pl.tracks.length} songs</div>
-                    </div>
-                    <button
-                      className="icon-btn"
-                      onClick={(e) => deletePlaylist(pl.id, e)}
-                      title="Delete list"
-                    >
-                      <Trash2 size={16} />
-                    </button>
-                  </div>
-                ))}
-              </div>
+                    {heroTrack && (
+                      <div className="hero-art-stack">
+                        <img src={heroTrack.coverXl || heroTrack.cover || FALLBACK_COVER} alt={heroTrack.title} onError={onImgError} />
+                      </div>
+                    )}
+                  </section>
 
-              {masterTracks.length > 0 && (
-                <>
+                  {/* Trending Artists (Image 2 inspired) */}
+                  {trendingArtists.length > 0 && (
+                    <>
+                      <div className="section-header">
+                        <h2 className="section-title">Trending Artists</h2>
+                        <span style={{ fontSize: 12, color: 'rgba(255,255,255,0.5)' }}>Live Charts</span>
+                      </div>
+                      <div className="artists-row">
+                        {trendingArtists.map((art) => {
+                          const isFollowing = followedSet.has(art.name);
+                          return (
+                            <div
+                              key={art.name}
+                              className="artist-card"
+                              onClick={() => {
+                                setSearchQuery(art.name);
+                                setView('search');
+                              }}
+                            >
+                              <img src={art.cover || FALLBACK_COVER} alt={art.name} loading="lazy" onError={onImgError} />
+                              <div className="track-title" style={{ width: '100%' }}>
+                                {art.name}
+                              </div>
+                              <div style={{ fontSize: 11.5, color: 'rgba(255,255,255,0.5)' }}>{art.source}</div>
+                              <button
+                                className={`follow-pill ${isFollowing ? 'following' : ''}`}
+                                onClick={(e) => toggleFollowArtist(art.name, e)}
+                              >
+                                {isFollowing ? 'Following' : 'Follow'}
+                              </button>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </>
+                  )}
+
+                  {/* Top Daily Playlists / Tracks */}
                   <div className="section-header">
-                    <h3 className="section-title" style={{ fontSize: 17 }}>Hi-Res Master Vault ({masterTracks.length})</h3>
+                    <h2 className="section-title">
+                      {homeFilter === 'All' ? 'Top Daily Tracks' : `${homeFilter} Tracks`}
+                    </h2>
+                    <span style={{ fontSize: 12, color: 'rgba(255,255,255,0.5)' }}>
+                      {filteredDailyTracks.length} songs
+                    </span>
                   </div>
-                  {renderTrackTable(masterTracks)}
+                  {syncing && filteredDailyTracks.length === 0 ? (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                      {[1, 2, 3, 4].map((n) => (
+                        <div key={n} className="skeleton" style={{ height: 62 }} />
+                      ))}
+                    </div>
+                  ) : (
+                    renderTrackTable(filteredDailyTracks)
+                  )}
+
+                  {latestData.fullTracks.length > 0 && homeFilter === 'All' && (
+                    <>
+                      <div className="section-header">
+                        <h2 className="section-title">New Releases & Full Tracks</h2>
+                        <span className="hifi-pill">FULL 320K</span>
+                      </div>
+                      {renderTrackCards(latestData.fullTracks.slice(0, 10), true)}
+                    </>
+                  )}
+
+                  {recentTracks.length > 0 && homeFilter === 'All' && (
+                    <>
+                      <div className="section-header">
+                        <h2 className="section-title">Recently Played</h2>
+                        <span style={{ fontSize: 12, color: 'rgba(255,255,255,0.5)' }}>Jump back in</span>
+                      </div>
+                      {renderTrackCards(recentTracks.slice(0, 8), true)}
+                    </>
+                  )}
                 </>
               )}
 
-              {followedArtists.length > 0 && (
+              {view === 'mood' && (
+                <MoodAssistant
+                  onPlayMoodTracks={(tracks) => {
+                    playTrackFromList(tracks[0], tracks);
+                  }}
+                  onSaveAsPlaylist={(name, tracks) => {
+                    const newList = {
+                      id: `list-${Date.now()}`,
+                      name,
+                      note: 'Generated by RaeFlow AI',
+                      tracks: [...tracks],
+                    };
+                    setPlaylists((prev) => [...prev, newList]);
+                    setActivePlaylistId(newList.id);
+                    setView('playlist');
+                  }}
+                  onVoiceCommand={(cmd) => {
+                    if (cmd === 'pause') {
+                      audioRef.current?.pause();
+                      setIsPlaying(false);
+                    } else if (cmd === 'play') {
+                      audioRef.current?.play().then(() => setIsPlaying(true)).catch(() => { });
+                    } else if (cmd === 'next') {
+                      handleNext();
+                    } else if (cmd === 'prev') {
+                      handlePrev();
+                    }
+                  }}
+                />
+              )}
+
+              {view === 'explore' && (
                 <>
-                  <div className="section-header">
-                    <h3 className="section-title" style={{ fontSize: 17 }}>Followed Artists ({followedArtists.length})</h3>
-                  </div>
-                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 20 }}>
-                    {followedArtists.map((artist) => (
+                  <h2 className="section-title" style={{ marginBottom: 14 }}>
+                    Explore by Genre & Mood
+                  </h2>
+                  <div className="genre-pills">
+                    {GENRES.map((g) => (
                       <button
-                        key={artist}
-                        className="genre-pill"
-                        onClick={() => {
-                          setSearchQuery(artist);
-                          setView('search');
-                        }}
+                        key={g}
+                        className={`genre-pill ${selectedGenre === g ? 'active' : ''}`}
+                        onClick={() => setSelectedGenre(g)}
                       >
-                        {artist}
+                        {g}
                       </button>
                     ))}
                   </div>
+                  {genreLoading ? (
+                    <div style={{ color: 'rgba(255,255,255,0.6)', padding: 24 }}>
+                      Loading {selectedGenre} Hi-Fi tracks...
+                    </div>
+                  ) : (
+                    renderTrackCards(genreTracks)
+                  )}
                 </>
               )}
 
-              {/* Listening Insights / Mucify Wrapped */}
-              <div
-                style={{
-                  marginTop: 14,
-                  padding: 16,
-                  borderRadius: 16,
-                  background: 'var(--gradient-violet)',
-                  border: '1px solid rgba(255,255,255,0.16)',
-                }}
-              >
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 700, fontSize: 14, marginBottom: 10 }}>
-                  <BarChart3 size={16} color="#fcd34d" /> Listening Insights
-                </div>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 10, fontSize: 12.5 }}>
-                  <div>
-                    <div style={{ color: 'rgba(255,255,255,0.65)' }}>Tracks Played</div>
-                    <div style={{ fontWeight: 800, fontSize: 18 }}>{stats.playsCount || 0}</div>
-                  </div>
-                  <div>
-                    <div style={{ color: 'rgba(255,255,255,0.65)' }}>Top Artist</div>
-                    <div style={{ fontWeight: 700, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                      {Object.entries(stats.artistCounts || {}).sort((a, b) => b[1] - a[1])[0]?.[0] || '—'}
+              {view === 'search' && (
+                <>
+                  <h2 className="section-title" style={{ marginBottom: 14 }}>
+                    {searchQuery ? `Results for “${searchQuery}”` : 'Search All Music'}
+                  </h2>
+                  {!searchQuery ? (
+                    <div style={{ color: 'rgba(255,255,255,0.6)', fontSize: 14 }}>
+                      Type an artist, song, or album above to search across Audius, Deezer, and Apple Music.
                     </div>
-                  </div>
-                  <div>
-                    <div style={{ color: 'rgba(255,255,255,0.65)' }}>Top Song</div>
-                    <div style={{ fontWeight: 700, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                      {Object.entries(stats.songCounts || {}).sort((a, b) => b[1] - a[1])[0]?.[0] || '—'}
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </>
-          )}
-
-          {view === 'profile' && (
-            <>
-              <h2 className="section-title" style={{ marginBottom: 16 }}>
-                Profile & Hi-Res Audio
-              </h2>
-              <div
-                style={{
-                  padding: 18,
-                  borderRadius: 18,
-                  background: 'var(--glass-bg)',
-                  border: '1px solid var(--glass-border)',
-                  marginBottom: 16,
-                }}
-              >
-                <label style={{ display: 'block', fontSize: 12, color: 'rgba(255,255,255,0.6)', marginBottom: 6 }}>
-                  Display Name
-                </label>
-                <input
-                  value={userName}
-                  onChange={(e) => setUserName(e.target.value)}
-                  style={{
-                    width: '100%',
-                    background: 'rgba(255,255,255,0.08)',
-                    border: '1px solid rgba(255,255,255,0.16)',
-                    borderRadius: 10,
-                    padding: '9px 12px',
-                    color: '#fff',
-                    marginBottom: 14,
-                    outline: 'none',
-                  }}
-                />
-                <div style={{ fontSize: 12, color: 'rgba(255,255,255,0.6)', marginBottom: 8 }}>
-                  Taste Profile (Preferred Languages)
-                </div>
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 16 }}>
-                  {['English', 'Hindi', 'Telugu', 'Punjabi', 'Tamil', 'K-Pop'].map((lang) => {
-                    const active = tasteLanguages.includes(lang);
-                    return (
-                      <button
-                        key={lang}
-                        className={`filter-pill ${active ? 'active' : ''}`}
-                        style={{ padding: '5px 12px', fontSize: 12 }}
-                        onClick={() =>
-                          setTasteLanguages((prev) =>
-                            prev.includes(lang) ? prev.filter((l) => l !== lang) : [...prev, lang]
-                          )
-                        }
-                      >
-                        {lang}
-                      </button>
-                    );
-                  })}
-                </div>
-                <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginBottom: 14 }}>
-                  {authSession?.user ? (
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', width: '100%' }}>
-                      <span style={{ fontSize: 12.5, color: '#6ee7b7', fontWeight: 600 }}>
-                        Signed in as {authSession.user.email} {cloudSyncStatus ? `• ${cloudSyncStatus}` : ''}
-                      </span>
-                      <button className="btn-secondary" onClick={handleSignOut}>
-                        Sign Out
-                      </button>
+                  ) : searchLoading ? (
+                    <div style={{ color: 'rgba(255,255,255,0.6)', padding: 20 }}>Searching all music catalogs...</div>
+                  ) : searchResults.length === 0 ? (
+                    <div style={{ color: 'rgba(255,255,255,0.6)', padding: 20 }}>
+                      No tracks found for “{searchQuery}”.
                     </div>
                   ) : (
-                    <button className="btn-primary" onClick={() => setShowAuthModal(true)}>
-                      <User size={15} /> Sign In / Sign Up (Email OTP)
-                    </button>
+                    renderTrackTable(searchResults)
                   )}
-                </div>
-                <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-                  <button className="btn-secondary" onClick={() => setShowHiFiDrawer(true)}>
-                    <Sliders size={15} /> Open Hi-Res Audio & EQ
-                  </button>
-                  <button className="btn-secondary" onClick={() => setAutoSync((v) => !v)}>
-                    Auto-Sync: {autoSync ? 'ON' : 'OFF'}
-                  </button>
-                  {installPrompt && (
-                    <button className="btn-primary" onClick={handleInstallApp}>
-                      <Download size={15} /> Install RaeFlow App
-                    </button>
-                  )}
-                </div>
-                {!installPrompt && (
-                  <div style={{ marginTop: 12, fontSize: 12, color: 'rgba(255,255,255,0.55)' }}>
-                    To install RaeFlow on your phone: open in Chrome (Android) → tap ⋮ → <b>Install app</b>, or Safari (iPhone) → Share → <b>Add to Home Screen</b>.
-                  </div>
-                )}
-              </div>
-            </>
-          )}
+                </>
+              )}
 
-          {view === 'playlist' && activePlaylist && (
-            <>
-              <div className="section-header" style={{ marginTop: 0 }}>
-                <div>
-                  <span className="hifi-pill">MY LIST</span>
-                  <h2 className="section-title" style={{ fontSize: 26, marginTop: 8 }}>
-                    {activePlaylist.name}
+              {view === 'liked' && (
+                <>
+                  <div className="section-header" style={{ marginTop: 0 }}>
+                    <h2 className="section-title">Liked Songs ({likedTracks.length})</h2>
+                    {likedTracks.length > 0 && (
+                      <button className="btn-primary" onClick={() => playTrackFromList(likedTracks[0], likedTracks)}>
+                        <Play size={15} fill="#090812" /> Play All
+                      </button>
+                    )}
+                  </div>
+                  {likedTracks.length === 0 ? (
+                    <div style={{ color: 'rgba(255,255,255,0.6)' }}>
+                      Tap the heart icon on any track to save it here.
+                    </div>
+                  ) : (
+                    renderTrackTable(likedTracks)
+                  )}
+                </>
+              )}
+
+              {view === 'recent' && (
+                <>
+                  <h2 className="section-title" style={{ marginBottom: 14 }}>
+                    Recently Played
                   </h2>
-                </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                  <button className="glass-circle-btn" style={{ width: 34, height: 34 }} onClick={() => renamePlaylist(activePlaylist)} title="Rename list">
-                    <Edit3 size={15} />
-                  </button>
-                  <button className="glass-circle-btn" style={{ width: 34, height: 34 }} onClick={() => duplicatePlaylist(activePlaylist)} title="Duplicate list">
-                    <Copy size={15} />
-                  </button>
-                  <button className="glass-circle-btn" style={{ width: 34, height: 34 }} onClick={() => sharePlaylist(activePlaylist)} title="Share list">
-                    <Share2 size={15} />
-                  </button>
-                  {activePlaylist.tracks.length > 0 && (
+                  {recentTracks.length === 0 ? (
+                    <div style={{ color: 'rgba(255,255,255,0.6)' }}>
+                      Your recently played tracks will appear here.
+                    </div>
+                  ) : (
+                    renderTrackTable(recentTracks)
+                  )}
+                </>
+              )}
+
+              {view === 'downloaded' && (
+                <>
+                  <div className="section-header" style={{ marginTop: 0 }}>
+                    <h2 className="section-title">Downloaded Music ({downloadedTracks.length})</h2>
+                    {downloadedTracks.length > 0 && (
+                      <button className="btn-primary" onClick={() => playTrackFromList(downloadedTracks[0], downloadedTracks)}>
+                        <Play size={15} fill="#090812" /> Play All
+                      </button>
+                    )}
+                  </div>
+                  {downloadedTracks.length === 0 ? (
+                    <div style={{ color: 'rgba(255,255,255,0.6)' }}>
+                      Tap the Download icon on any song to save it to your device and offline library.
+                    </div>
+                  ) : (
+                    renderTrackTable(downloadedTracks)
+                  )}
+                </>
+              )}
+
+              {view === 'library' && (
+                <>
+                  <div className="section-header" style={{ marginTop: 0 }}>
+                    <h2 className="section-title">Your Music Library</h2>
+                    <button
+                      className="btn-secondary"
+                      style={{ padding: '7px 12px', fontSize: 12 }}
+                      onClick={() => fileInputRef.current?.click()}
+                    >
+                      <Upload size={14} /> Local MP3/FLAC
+                    </button>
                     <button
                       className="btn-primary"
-                      onClick={() => playTrackFromList(activePlaylist.tracks[0], activePlaylist.tracks)}
+                      style={{ padding: '7px 14px', fontSize: 12 }}
+                      onClick={() => setShowNewListInput((s) => !s)}
                     >
-                      <Play size={15} fill="#090812" /> Play List
+                      <Plus size={14} /> New List
                     </button>
+                  </div>
+
+                  {showNewListInput && (
+                    <form onSubmit={createPlaylist} style={{ display: 'flex', gap: 8, marginBottom: 16 }}>
+                      <input
+                        autoFocus
+                        value={newListName}
+                        onChange={(e) => setNewListName(e.target.value)}
+                        placeholder="Playlist name..."
+                        style={{
+                          flex: 1,
+                          background: 'rgba(255,255,255,0.08)',
+                          border: '1px solid rgba(255,255,255,0.18)',
+                          borderRadius: 12,
+                          padding: '9px 12px',
+                          color: '#fff',
+                          fontSize: 13.5,
+                          outline: 'none',
+                        }}
+                      />
+                      <button type="submit" className="btn-primary" style={{ padding: '8px 16px', fontSize: 13 }}>
+                        Create
+                      </button>
+                    </form>
                   )}
-                </div>
-              </div>
-              {shareToast && (
-                <div style={{ marginBottom: 12, fontSize: 12.5, color: '#6ee7b7', fontWeight: 600 }}>
-                  {shareToast}
-                </div>
+
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginBottom: 20 }}>
+                    <button
+                      className="track-card"
+                      style={{ textAlign: 'left', padding: 14 }}
+                      onClick={() => setView('liked')}
+                    >
+                      <Heart size={20} color="#f472b6" fill="#f472b6" />
+                      <div className="track-title" style={{ marginTop: 8 }}>Liked Songs</div>
+                      <div className="track-artist">{likedTracks.length} tracks</div>
+                    </button>
+                    <button
+                      className="track-card"
+                      style={{ textAlign: 'left', padding: 14 }}
+                      onClick={() => setView('recent')}
+                    >
+                      <Clock size={20} color="#34d399" />
+                      <div className="track-title" style={{ marginTop: 8 }}>Recently Played</div>
+                      <div className="track-artist">{recentTracks.length} tracks</div>
+                    </button>
+                    <button
+                      className="track-card"
+                      style={{ textAlign: 'left', padding: 14 }}
+                      onClick={() => setView('downloaded')}
+                    >
+                      <Download size={20} color="#60a5fa" />
+                      <div className="track-title" style={{ marginTop: 8 }}>Downloaded</div>
+                      <div className="track-artist">{downloadedTracks.length} tracks</div>
+                    </button>
+                  </div>
+
+                  <div className="section-header">
+                    <h3 className="section-title" style={{ fontSize: 17 }}>My Lists</h3>
+                  </div>
+                  <div className="track-list" style={{ marginBottom: 20 }}>
+                    {playlists.map((pl) => (
+                      <div
+                        key={pl.id}
+                        className="track-row"
+                        style={{ gridTemplateColumns: '42px 1fr auto' }}
+                        onClick={() => {
+                          setActivePlaylistId(pl.id);
+                          setView('playlist');
+                        }}
+                      >
+                        <div
+                          style={{
+                            width: 42,
+                            height: 42,
+                            borderRadius: 10,
+                            background: 'var(--gradient-violet)',
+                            display: 'grid',
+                            placeItems: 'center',
+                          }}
+                        >
+                          <ListMusic size={18} color="#fff" />
+                        </div>
+                        <div style={{ minWidth: 0 }}>
+                          <div className="track-title">{pl.name}</div>
+                          <div className="track-artist">{pl.tracks.length} songs</div>
+                        </div>
+                        <button
+                          className="icon-btn"
+                          onClick={(e) => deletePlaylist(pl.id, e)}
+                          title="Delete list"
+                        >
+                          <Trash2 size={16} />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+
+                  {masterTracks.length > 0 && (
+                    <>
+                      <div className="section-header">
+                        <h3 className="section-title" style={{ fontSize: 17 }}>Hi-Res Master Vault ({masterTracks.length})</h3>
+                      </div>
+                      {renderTrackTable(masterTracks)}
+                    </>
+                  )}
+
+                  {followedArtists.length > 0 && (
+                    <>
+                      <div className="section-header">
+                        <h3 className="section-title" style={{ fontSize: 17 }}>Followed Artists ({followedArtists.length})</h3>
+                      </div>
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 20 }}>
+                        {followedArtists.map((artist) => (
+                          <button
+                            key={artist}
+                            className="genre-pill"
+                            onClick={() => {
+                              setSearchQuery(artist);
+                              setView('search');
+                            }}
+                          >
+                            {artist}
+                          </button>
+                        ))}
+                      </div>
+                    </>
+                  )}
+
+                  {/* Listening Insights / Mucify Wrapped */}
+                  <div
+                    style={{
+                      marginTop: 14,
+                      padding: 16,
+                      borderRadius: 16,
+                      background: 'var(--gradient-violet)',
+                      border: '1px solid rgba(255,255,255,0.16)',
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 700, fontSize: 14, marginBottom: 10 }}>
+                      <BarChart3 size={16} color="#fcd34d" /> Listening Insights
+                    </div>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 10, fontSize: 12.5 }}>
+                      <div>
+                        <div style={{ color: 'rgba(255,255,255,0.65)' }}>Tracks Played</div>
+                        <div style={{ fontWeight: 800, fontSize: 18 }}>{stats.playsCount || 0}</div>
+                      </div>
+                      <div>
+                        <div style={{ color: 'rgba(255,255,255,0.65)' }}>Top Artist</div>
+                        <div style={{ fontWeight: 700, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                          {Object.entries(stats.artistCounts || {}).sort((a, b) => b[1] - a[1])[0]?.[0] || '—'}
+                        </div>
+                      </div>
+                      <div>
+                        <div style={{ color: 'rgba(255,255,255,0.65)' }}>Top Song</div>
+                        <div style={{ fontWeight: 700, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                          {Object.entries(stats.songCounts || {}).sort((a, b) => b[1] - a[1])[0]?.[0] || '—'}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </>
               )}
-              <input
-                value={activePlaylist.note || ''}
-                onChange={(e) => {
-                  const val = e.target.value;
-                  setPlaylists((prev) =>
-                    prev.map((p) => (p.id === activePlaylist.id ? { ...p, note: val } : p))
-                  );
-                }}
-                placeholder="Add a playlist note or story..."
-                style={{
-                  width: '100%',
-                  background: 'rgba(255,255,255,0.05)',
-                  border: '1px solid rgba(255,255,255,0.1)',
-                  borderRadius: 12,
-                  padding: '8px 14px',
-                  color: 'rgba(255,255,255,0.85)',
-                  fontSize: 13,
-                  marginBottom: 16,
-                  outline: 'none',
-                }}
-              />
-              {shareToast && (
-                <div style={{ marginBottom: 12, fontSize: 12.5, color: '#6ee7b7', fontWeight: 600 }}>
-                  {shareToast}
-                </div>
+
+              {view === 'profile' && (
+                <>
+                  <h2 className="section-title" style={{ marginBottom: 16 }}>
+                    Profile & Hi-Res Audio
+                  </h2>
+                  <div
+                    style={{
+                      padding: 18,
+                      borderRadius: 18,
+                      background: 'var(--glass-bg)',
+                      border: '1px solid var(--glass-border)',
+                      marginBottom: 16,
+                    }}
+                  >
+                    <label style={{ display: 'block', fontSize: 12, color: 'rgba(255,255,255,0.6)', marginBottom: 6 }}>
+                      Display Name
+                    </label>
+                    <input
+                      value={userName}
+                      onChange={(e) => setUserName(e.target.value)}
+                      style={{
+                        width: '100%',
+                        background: 'rgba(255,255,255,0.08)',
+                        border: '1px solid rgba(255,255,255,0.16)',
+                        borderRadius: 10,
+                        padding: '9px 12px',
+                        color: '#fff',
+                        marginBottom: 14,
+                        outline: 'none',
+                      }}
+                    />
+                    <div style={{ fontSize: 12, color: 'rgba(255,255,255,0.6)', marginBottom: 8 }}>
+                      Taste Profile (Preferred Languages)
+                    </div>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 16 }}>
+                      {['English', 'Hindi', 'Telugu', 'Punjabi', 'Tamil', 'K-Pop'].map((lang) => {
+                        const active = tasteLanguages.includes(lang);
+                        return (
+                          <button
+                            key={lang}
+                            className={`filter-pill ${active ? 'active' : ''}`}
+                            style={{ padding: '5px 12px', fontSize: 12 }}
+                            onClick={() =>
+                              setTasteLanguages((prev) =>
+                                prev.includes(lang) ? prev.filter((l) => l !== lang) : [...prev, lang]
+                              )
+                            }
+                          >
+                            {lang}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginBottom: 14 }}>
+                      {authSession?.user ? (
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', width: '100%' }}>
+                          <span style={{ fontSize: 12.5, color: '#6ee7b7', fontWeight: 600 }}>
+                            Signed in as {authSession.user.email} {cloudSyncStatus ? `• ${cloudSyncStatus}` : ''}
+                          </span>
+                          <button className="btn-secondary" onClick={handleSignOut}>
+                            Sign Out
+                          </button>
+                        </div>
+                      ) : (
+                        <button className="btn-primary" onClick={() => setShowAuthModal(true)}>
+                          <User size={15} /> Sign In / Sign Up (Email OTP)
+                        </button>
+                      )}
+                    </div>
+                    <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+                      <button className="btn-secondary" onClick={() => setShowHiFiDrawer(true)}>
+                        <Sliders size={15} /> Open Hi-Res Audio & EQ
+                      </button>
+                      <button className="btn-secondary" onClick={() => setAutoSync((v) => !v)}>
+                        Auto-Sync: {autoSync ? 'ON' : 'OFF'}
+                      </button>
+                      {installPrompt && (
+                        <button className="btn-primary" onClick={handleInstallApp}>
+                          <Download size={15} /> Install RaeFlow App
+                        </button>
+                      )}
+                    </div>
+                    {!installPrompt && (
+                      <div style={{ marginTop: 12, fontSize: 12, color: 'rgba(255,255,255,0.55)' }}>
+                        To install RaeFlow on your phone: open in Chrome (Android) → tap ⋮ → <b>Install app</b>, or Safari (iPhone) → Share → <b>Add to Home Screen</b>.
+                      </div>
+                    )}
+                  </div>
+                </>
               )}
-              <input
-                value={activePlaylist.note || ''}
-                onChange={(e) => {
-                  const val = e.target.value;
-                  setPlaylists((prev) =>
-                    prev.map((p) => (p.id === activePlaylist.id ? { ...p, note: val } : p))
-                  );
-                }}
-                placeholder="Add a playlist note or story..."
-                style={{
-                  width: '100%',
-                  background: 'rgba(255,255,255,0.05)',
-                  border: '1px solid rgba(255,255,255,0.1)',
-                  borderRadius: 12,
-                  padding: '8px 14px',
-                  color: 'rgba(255,255,255,0.85)',
-                  fontSize: 13,
-                  marginBottom: 16,
-                  outline: 'none',
-                }}
-              />
-              {activePlaylist.tracks.length === 0 ? (
-                <div style={{ color: 'rgba(255,255,255,0.6)' }}>
-                  This list is empty. Click <ListPlus size={14} style={{ verticalAlign: 'middle' }} /> on any song to
-                  add it here.
-                </div>
-              ) : (
-                renderTrackTable(activePlaylist.tracks, activePlaylist.id)
+
+              {view === 'playlist' && activePlaylist && (
+                <>
+                  <div className="section-header" style={{ marginTop: 0 }}>
+                    <div>
+                      <span className="hifi-pill">MY LIST</span>
+                      <h2 className="section-title" style={{ fontSize: 26, marginTop: 8 }}>
+                        {activePlaylist.name}
+                      </h2>
+                    </div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                      <button className="glass-circle-btn" style={{ width: 34, height: 34 }} onClick={() => renamePlaylist(activePlaylist)} title="Rename list">
+                        <Edit3 size={15} />
+                      </button>
+                      <button className="glass-circle-btn" style={{ width: 34, height: 34 }} onClick={() => duplicatePlaylist(activePlaylist)} title="Duplicate list">
+                        <Copy size={15} />
+                      </button>
+                      <button className="glass-circle-btn" style={{ width: 34, height: 34 }} onClick={() => sharePlaylist(activePlaylist)} title="Share list">
+                        <Share2 size={15} />
+                      </button>
+                      {activePlaylist.tracks.length > 0 && (
+                        <button
+                          className="btn-primary"
+                          onClick={() => playTrackFromList(activePlaylist.tracks[0], activePlaylist.tracks)}
+                        >
+                          <Play size={15} fill="#090812" /> Play List
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  {shareToast && (
+                    <div style={{ marginBottom: 12, fontSize: 12.5, color: '#6ee7b7', fontWeight: 600 }}>
+                      {shareToast}
+                    </div>
+                  )}
+                  <input
+                    value={activePlaylist.note || ''}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setPlaylists((prev) =>
+                        prev.map((p) => (p.id === activePlaylist.id ? { ...p, note: val } : p))
+                      );
+                    }}
+                    placeholder="Add a playlist note or story..."
+                    style={{
+                      width: '100%',
+                      background: 'rgba(255,255,255,0.05)',
+                      border: '1px solid rgba(255,255,255,0.1)',
+                      borderRadius: 12,
+                      padding: '8px 14px',
+                      color: 'rgba(255,255,255,0.85)',
+                      fontSize: 13,
+                      marginBottom: 16,
+                      outline: 'none',
+                    }}
+                  />
+                  {shareToast && (
+                    <div style={{ marginBottom: 12, fontSize: 12.5, color: '#6ee7b7', fontWeight: 600 }}>
+                      {shareToast}
+                    </div>
+                  )}
+                  <input
+                    value={activePlaylist.note || ''}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setPlaylists((prev) =>
+                        prev.map((p) => (p.id === activePlaylist.id ? { ...p, note: val } : p))
+                      );
+                    }}
+                    placeholder="Add a playlist note or story..."
+                    style={{
+                      width: '100%',
+                      background: 'rgba(255,255,255,0.05)',
+                      border: '1px solid rgba(255,255,255,0.1)',
+                      borderRadius: 12,
+                      padding: '8px 14px',
+                      color: 'rgba(255,255,255,0.85)',
+                      fontSize: 13,
+                      marginBottom: 16,
+                      outline: 'none',
+                    }}
+                  />
+                  {activePlaylist.tracks.length === 0 ? (
+                    <div style={{ color: 'rgba(255,255,255,0.6)' }}>
+                      This list is empty. Click <ListPlus size={14} style={{ verticalAlign: 'middle' }} /> on any song to
+                      add it here.
+                    </div>
+                  ) : (
+                    renderTrackTable(activePlaylist.tracks, activePlaylist.id)
+                  )}
+                </>
               )}
-            </>
-          )}
-          </motion.div>
+            </motion.div>
           </AnimatePresence>
         </div>
 
