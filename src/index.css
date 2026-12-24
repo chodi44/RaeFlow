@@ -67,6 +67,7 @@ body,
 }
 
 .queue-panel {
+  min-height: 0;
   background: rgba(17, 15, 29, 0.72);
   backdrop-filter: blur(28px);
   -webkit-backdrop-filter: blur(28px);
@@ -87,6 +88,7 @@ body,
 }
 
 .sidebar {
+  min-height: 0;
   background: rgba(17, 15, 29, 0.72);
   backdrop-filter: blur(28px);
   -webkit-backdrop-filter: blur(28px);
@@ -98,6 +100,8 @@ body,
 }
 
 .main-view {
+  min-height: 0;
+  min-width: 0;
   background: rgba(16, 14, 27, 0.56);
   backdrop-filter: blur(28px);
   -webkit-backdrop-filter: blur(28px);
@@ -1027,9 +1031,11 @@ body,
   }
 
   .artist-card {
-    min-width: 136px;
+    min-width: 132px;
+    max-width: 138px;
     flex-shrink: 0;
     scroll-snap-align: start;
+    overflow: hidden;
   }
 
   .card-grid {
@@ -1114,8 +1120,10 @@ body,
     font-size: 10.5px;
     font-weight: 600;
     cursor: pointer;
-    padding: 6px 4px;
+    padding: 6px 2px;
     border-radius: 14px;
+    min-width: 0;
+    white-space: nowrap;
     transition: all 0.15s;
   }
 

@@ -171,10 +171,11 @@ export default function App() {
     const seen = new Set();
     const list = [];
     for (const t of combined) {
-      if (!t.artist || seen.has(t.artist)) continue;
-      seen.add(t.artist);
+      const primaryName = (t.artist || '').split(',')[0].trim();
+      if (!primaryName || seen.has(primaryName)) continue;
+      seen.add(primaryName);
       list.push({
-        name: t.artist,
+        name: primaryName,
         cover: t.coverXl || t.cover,
         source: t.source,
         sampleTrack: t,
