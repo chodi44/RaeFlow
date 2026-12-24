@@ -1,6 +1,6 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
-import { Sparkles, Play, Mic, MicOff, Send } from 'lucide-react';
+import { Sparkles, Play, Mic, MicOff, Send, ListPlus } from 'lucide-react';
 
 const MOODS = [
   { id: 'happy', label: 'Happy', emoji: '😊', query: 'feel good pop hits', gradient: 'linear-gradient(135deg, #f59e0b, #ec4899)' },
@@ -28,11 +28,15 @@ function inferSearchFromText(text) {
   return { query: text, reply: `Searching Mucify Hi-Fi for “${text}” and building your custom mix.` };
 }
 
-function speakAiDj(message) {
+function speakAiDj(message, selectedVoiceUri) {
   if (!('speechSynthesis' in window)) return;
   try {
     window.speechSynthesis.cancel();
     const utter = new SpeechSynthesisUtterance(message);
+    if (selectedVoiceUri) {
+      const voice = window.speechSynthesis.getVoices().find((v) => v.voiceURI === selectedVoiceUri);
+      if (voice) utter.voice = voice;
+    }
     utter.rate = 1.02;
     utter.pitch = 1.0;
     window.speechSynthesis.speak(utter);
@@ -41,19 +45,66 @@ function speakAiDj(message) {
   }
 }
 
-export default function MoodAssistant({ onPlayMoodTracks }) {
+export default function MoodAssistant({ onPlayMoodTracks, onSaveAsPlaylist, onVoiceCommand }) {
   const [selectedMood, setSelectedMood] = useState(MOODS[2]);
   const [promptText, setPromptText] = useState('');
   const [listening, setListening] = useState(false);
   const [loading, setLoading] = useState(false);
   const [aiDjVoice, setAiDjVoice] = useState(true);
+  const [voices, setVoices] = useState([]);
+  const [selectedVoiceUri, setSelectedVoiceUri] = useState('');
   const [aiMessage, setAiMessage] = useState('Tell me how you feel in English, Hindi, Telugu, or any language—tap a mood or use your voice.');
   const [curatedTracks, setCuratedTracks] = useState([]);
 
+  useEffect(() => {
+    if (!('speechSynthesis' in window)) return;
+    const loadVoices = () => {
+      const list = window.speechSynthesis.getVoices() || [];
+      setVoices(list);
+      if (!selectedVoiceUri && list.length > 0) {
+        const indianOrEn =
+          list.find((v) => /en-IN|hi-IN|te-IN/i.test(v.lang)) ||
+          list.find((v) => /^en/i.test(v.lang)) ||
+          list[0];
+        if (indianOrEn) setSelectedVoiceUri(indianOrEn.voiceURI);
+      }
+    };
+    loadVoices();
+    window.speechSynthesis.onvoiceschanged = loadVoices;
+  }, []);
+
   const runMoodQuery = async (query, replyText) => {
+    const lower = query.toLowerCase().trim();
+    if (onVoiceCommand) {
+      if (lower === 'pause' || lower === 'stop music') {
+        onVoiceCommand('pause');
+        setAiMessage('Paused playback.');
+        if (aiDjVoice) speakAiDj('Paused playback.', selectedVoiceUri);
+        return;
+      }
+      if (lower === 'play' || lower === 'resume') {
+        onVoiceCommand('play');
+        setAiMessage('Resuming your music.');
+        if (aiDjVoice) speakAiDj('Resuming your music.', selectedVoiceUri);
+        return;
+      }
+      if (lower === 'next' || lower === 'next song' || lower === 'skip') {
+        onVoiceCommand('next');
+        setAiMessage('Skipping to the next track.');
+        if (aiDjVoice) speakAiDj('Skipping to the next track.', selectedVoiceUri);
+        return;
+      }
+      if (lower === 'previous' || lower === 'previous song' || lower === 'back') {
+        onVoiceCommand('prev');
+        setAiMessage('Going back to the previous track.');
+        if (aiDjVoice) speakAiDj('Going back to the previous track.', selectedVoiceUri);
+        return;
+      }
+    }
+
     setLoading(true);
     setAiMessage(replyText);
-    if (aiDjVoice) speakAiDj(replyText);
+    if (aiDjVoice) speakAiDj(replyText, selectedVoiceUri);
     try {
       const res = await fetch(`/api/music/search?q=${encodeURIComponent(query)}`);
       const data = await res.json();
@@ -153,7 +204,7 @@ export default function MoodAssistant({ onPlayMoodTracks }) {
         {loading ? '✨ Curating your personalized Hi-Fi mix...' : aiMessage}
       </div>
 
-      <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 14 }}>
+      <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 14 }}>
         <button
           type="button"
           className={`filter-pill ${aiDjVoice ? 'active' : ''}`}
@@ -162,6 +213,27 @@ export default function MoodAssistant({ onPlayMoodTracks }) {
         >
           {aiDjVoice ? '🎙️ AI DJ Voice: ON' : '🎙️ AI DJ Voice: OFF'}
         </button>
+        {aiDjVoice && voices.length > 0 && (
+          <select
+            value={selectedVoiceUri}
+            onChange={(e) => setSelectedVoiceUri(e.target.value)}
+            style={{
+              background: 'rgba(255,255,255,0.08)',
+              color: '#fff',
+              border: '1px solid rgba(255,255,255,0.16)',
+              borderRadius: 999,
+              padding: '5px 12px',
+              fontSize: 12,
+              maxWidth: 210,
+            }}
+          >
+            {voices.map((v) => (
+              <option key={v.voiceURI} value={v.voiceURI} style={{ background: '#12101e' }}>
+                {v.name} ({v.lang})
+              </option>
+            ))}
+          </select>
+        )}
       </div>
 
       {/* Text + Voice Input */}
@@ -240,13 +312,24 @@ export default function MoodAssistant({ onPlayMoodTracks }) {
         <div style={{ marginTop: 28, textAlign: 'left' }}>
           <div className="section-header">
             <h3 className="section-title" style={{ fontSize: 17 }}>AI Curated For You</h3>
-            <button
-              className="btn-primary"
-              style={{ padding: '7px 14px', fontSize: 12 }}
-              onClick={() => onPlayMoodTracks(curatedTracks)}
-            >
-              <Play size={14} fill="#090812" /> Play Mix
-            </button>
+            <div style={{ display: 'flex', gap: 8 }}>
+              {onSaveAsPlaylist && (
+                <button
+                  className="btn-secondary"
+                  style={{ padding: '7px 12px', fontSize: 12 }}
+                  onClick={() => onSaveAsPlaylist(`AI ${selectedMood.label} Mix`, curatedTracks)}
+                >
+                  <ListPlus size={14} /> Save to My List
+                </button>
+              )}
+              <button
+                className="btn-primary"
+                style={{ padding: '7px 14px', fontSize: 12 }}
+                onClick={() => onPlayMoodTracks(curatedTracks)}
+              >
+                <Play size={14} fill="#090812" /> Play Mix
+              </button>
+            </div>
           </div>
           <div className="track-list">
             {curatedTracks.slice(0, 6).map((t, i) => (
