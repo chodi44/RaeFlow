@@ -114,6 +114,61 @@ class HiFiAudioEngine {
     this.analyser.getByteFrequencyData(this.freqData);
     return this.freqData;
   }
+
+  getOutputCapabilities() {
+    const sampleRate = this.ctx?.sampleRate || 48000;
+    const baseLatencyMs = this.ctx?.baseLatency ? Math.round(this.ctx.baseLatency * 1000) : null;
+    const conn = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
+    const effectiveType = conn?.effectiveType || '4g';
+    return {
+      sampleRate,
+      sampleRateKhz: (sampleRate / 1000).toFixed(1),
+      baseLatencyMs,
+      effectiveType,
+      initialized: Boolean(this.ctx),
+    };
+  }
+
+  evaluateSignalPath(track) {
+    const caps = this.getOutputCapabilities();
+    if (!track) {
+      return {
+        status: 'Idle',
+        sourceText: 'No track loaded',
+        outputText: `OS / DAC: ${caps.sampleRateKhz} kHz`,
+        isBitExact: false,
+      };
+    }
+
+    const srcRate = track.sampleRate ? `${(track.sampleRate / 1000).toFixed(1)} kHz` : '44.1 kHz';
+    const srcBits = track.bitDepth ? `${track.bitDepth}-bit / ` : '';
+    const sourceText = `${track.codec || 'AAC'} • ${srcBits}${srcRate}${track.isLossless ? ' (Lossless)' : ' (Lossy)'}`;
+
+    if (!track.isLossless) {
+      return {
+        status: 'Standard Lossy',
+        sourceText,
+        outputText: `Output: ${caps.sampleRateKhz} kHz (${this.hifiEnabled ? 'Hi-Fi DSP' : 'Direct'})`,
+        isBitExact: false,
+      };
+    }
+
+    if (track.sampleRate && caps.sampleRate >= track.sampleRate) {
+      return {
+        status: track.isHiRes ? 'Verified Hi-Res' : 'Verified Lossless',
+        sourceText,
+        outputText: `Output: ${caps.sampleRateKhz} kHz (Native Rate Match)`,
+        isBitExact: !this.hifiEnabled,
+      };
+    }
+
+    return {
+      status: 'OS Resampled',
+      sourceText,
+      outputText: `OS mixer resampling to ${caps.sampleRateKhz} kHz`,
+      isBitExact: false,
+    };
+  }
 }
 
 export const hifiEngine = new HiFiAudioEngine();

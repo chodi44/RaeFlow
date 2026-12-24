@@ -34,6 +34,7 @@ import {
   BarChart3,
 } from 'lucide-react';
 import { hifiEngine, EQ_PRESETS } from './audio/hifiEngine';
+import { inspectLocalAudioFile } from './audio/headerParser';
 import HiFiDrawer from './components/HiFiDrawer';
 import LyricsDrawer from './components/LyricsDrawer';
 import MoodAssistant from './components/MoodAssistant';
@@ -104,6 +105,10 @@ export default function App() {
     loadStorage('mucify_stats', { playsCount: 0, artistCounts: {}, songCounts: {} })
   );
   const [shareToast, setShareToast] = useState('');
+  const [streamQuality, setStreamQuality] = useState(() => loadStorage('mucify_quality', 'high'));
+  const [crossfadeSec, setCrossfadeSec] = useState(() => loadStorage('mucify_crossfade', 0));
+  const [masterTracks, setMasterTracks] = useState([]);
+  const preloadRef = useRef(null);
 
   // Music Data (Auto-updated)
   const [latestData, setLatestData] = useState({
@@ -205,6 +210,69 @@ export default function App() {
   useEffect(() => {
     localStorage.setItem('mucify_stats', JSON.stringify(stats));
   }, [stats]);
+  useEffect(() => {
+    localStorage.setItem('mucify_quality', JSON.stringify(streamQuality));
+  }, [streamQuality]);
+  useEffect(() => {
+    localStorage.setItem('mucify_crossfade', JSON.stringify(crossfadeSec));
+  }, [crossfadeSec]);
+
+  // Fetch verified Hi-Res masters if available
+  useEffect(() => {
+    fetch('/api/hifi/masters')
+      .then((r) => r.json())
+      .then((d) => setMasterTracks(d.masters || []))
+      .catch(() => {});
+  }, []);
+
+  // Preload next track in queue for gapless / crossfade transitions
+  useEffect(() => {
+    const nextTrack = queueIndex >= 0 && queueIndex + 1 < queue.length ? queue[queueIndex + 1] : null;
+    if (!nextTrack || !preloadRef.current) return;
+    const url = nextTrack.previewUrl.startsWith('blob:') || nextTrack.previewUrl.startsWith('/api/')
+      ? nextTrack.previewUrl
+      : `/api/music/stream-proxy?url=${encodeURIComponent(nextTrack.previewUrl)}`;
+    preloadRef.current.src = url;
+  }, [queue, queueIndex]);
+
+  // Persist resume position
+  useEffect(() => {
+    if (!currentTrack) return;
+    localStorage.setItem('mucify_resume', JSON.stringify({ track: currentTrack, time: currentTime }));
+  }, [currentTrack?.id, Math.floor(currentTime / 5)]);
+  useEffect(() => {
+    localStorage.setItem('mucify_stats', JSON.stringify(stats));
+  }, [stats]);
+  useEffect(() => {
+    localStorage.setItem('mucify_quality', JSON.stringify(streamQuality));
+  }, [streamQuality]);
+  useEffect(() => {
+    localStorage.setItem('mucify_crossfade', JSON.stringify(crossfadeSec));
+  }, [crossfadeSec]);
+
+  // Fetch verified Hi-Res masters if available
+  useEffect(() => {
+    fetch('/api/hifi/masters')
+      .then((r) => r.json())
+      .then((d) => setMasterTracks(d.masters || []))
+      .catch(() => {});
+  }, []);
+
+  // Preload next track in queue for gapless / crossfade transitions
+  useEffect(() => {
+    const nextTrack = queueIndex >= 0 && queueIndex + 1 < queue.length ? queue[queueIndex + 1] : null;
+    if (!nextTrack || !preloadRef.current) return;
+    const url = nextTrack.previewUrl.startsWith('blob:') || nextTrack.previewUrl.startsWith('/api/')
+      ? nextTrack.previewUrl
+      : `/api/music/stream-proxy?url=${encodeURIComponent(nextTrack.previewUrl)}`;
+    preloadRef.current.src = url;
+  }, [queue, queueIndex]);
+
+  // Persist resume position
+  useEffect(() => {
+    if (!currentTrack) return;
+    localStorage.setItem('mucify_resume', JSON.stringify({ track: currentTrack, time: currentTime }));
+  }, [currentTrack?.id, Math.floor(currentTime / 5)]);
 
   // Sleep timer countdown
   useEffect(() => {
@@ -291,10 +359,18 @@ export default function App() {
     }
     const controller = new AbortController();
     setSearchLoading(true);
+    const effectiveQuality =
+      streamQuality === 'auto'
+        ? navigator.connection?.effectiveType === '2g' || navigator.connection?.effectiveType === 'slow-2g'
+          ? 'data_saver'
+          : 'high'
+        : streamQuality === 'data_saver'
+          ? 'data_saver'
+          : 'high';
     const timer = setTimeout(async () => {
       try {
         const res = await fetch(
-          `/api/music/search?q=${encodeURIComponent(q)}&fullOnly=${fullOnly ? '1' : '0'}`,
+          `/api/music/search?q=${encodeURIComponent(q)}&fullOnly=${fullOnly ? '1' : '0'}&quality=${effectiveQuality}`,
           { signal: controller.signal }
         );
         const data = await res.json();
@@ -343,9 +419,10 @@ export default function App() {
     hifiEngine.init(audio);
     hifiEngine.resume();
 
-    const srcUrl = currentTrack.previewUrl.startsWith('blob:')
-      ? currentTrack.previewUrl
-      : `/api/music/stream-proxy?url=${encodeURIComponent(currentTrack.previewUrl)}`;
+    const srcUrl =
+      currentTrack.previewUrl.startsWith('blob:') || currentTrack.previewUrl.startsWith('/api/')
+        ? currentTrack.previewUrl
+        : `/api/music/stream-proxy?url=${encodeURIComponent(currentTrack.previewUrl)}`;
     audio.src = srcUrl;
     audio.volume = muted ? 0 : volume;
     audio
@@ -580,25 +657,33 @@ export default function App() {
     hifiEngine.setBandGain(idx, db);
   };
 
-  const handleLocalFiles = (e) => {
+  const handleLocalFiles = async (e) => {
     const files = Array.from(e.target.files || []);
     if (!files.length) return;
-    const imported = files.map((file) => {
-      const cleanName = file.name.replace(/\.[^/.]+$/, '');
-      return {
-        id: `local-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-        title: cleanName,
-        artist: 'Local Hi-Fi File',
-        album: 'My Device',
-        cover: FALLBACK_COVER,
-        coverXl: FALLBACK_COVER,
-        duration: 0,
-        previewUrl: URL.createObjectURL(file),
-        isFullTrack: true,
-        source: 'Local Hi-Fi',
-        qualityLabel: 'LOSSLESS / LOCAL',
-      };
-    });
+    const imported = await Promise.all(
+      files.map(async (file) => {
+        const cleanName = file.name.replace(/\.[^/.]+$/, '');
+        const meta = await inspectLocalAudioFile(file);
+        return {
+          id: `local-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+          title: cleanName,
+          artist: 'Local Audio File',
+          album: meta.isHiRes ? 'Hi-Res Master' : meta.isLossless ? 'Lossless Audio' : 'My Device',
+          cover: FALLBACK_COVER,
+          coverXl: FALLBACK_COVER,
+          duration: 0,
+          previewUrl: URL.createObjectURL(file),
+          isFullTrack: true,
+          isLossless: meta.isLossless,
+          isHiRes: meta.isHiRes,
+          codec: meta.codec,
+          sampleRate: meta.sampleRate,
+          bitDepth: meta.bitDepth,
+          source: meta.isLossless ? 'Local Lossless' : 'Local Audio',
+          qualityLabel: meta.qualityLabel,
+        };
+      })
+    );
     playTrackFromList(imported[0], imported);
     e.target.value = '';
   };
@@ -646,7 +731,9 @@ export default function App() {
           >
             <div className="cover-wrap">
               <img src={track.coverXl || track.cover || FALLBACK_COVER} alt={track.title} loading="lazy" onError={onImgError} />
-              <span className="quality-tag">{track.isFullTrack ? 'FULL SONG' : '30s PREVIEW'}</span>
+              <span className="quality-tag">
+                {track.isHiRes ? 'HI-RES' : track.isLossless ? 'LOSSLESS' : track.isFullTrack ? 'FULL 320K' : '30s'}
+              </span>
               <button
                 className="card-play-fab"
                 onClick={(e) => {
@@ -720,7 +807,9 @@ export default function App() {
             </div>
             <div className="col-album track-artist">{track.album}</div>
             <div className="col-quality">
-              <span className="hifi-pill">{track.isFullTrack ? 'FULL SONG' : '30s PREVIEW'}</span>
+              <span className="hifi-pill">
+                {track.isHiRes ? 'HI-RES' : track.isLossless ? 'LOSSLESS' : track.isFullTrack ? 'FULL 320K' : '30s'}
+              </span>
             </div>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 4 }}>
               <button
@@ -781,6 +870,7 @@ export default function App() {
         style={{ display: 'none' }}
         onChange={handleLocalFiles}
       />
+      <audio ref={preloadRef} preload="auto" style={{ display: 'none' }} />
       <audio
         ref={audioRef}
         crossOrigin="anonymous"
@@ -1409,6 +1499,15 @@ export default function App() {
                 ))}
               </div>
 
+              {masterTracks.length > 0 && (
+                <>
+                  <div className="section-header">
+                    <h3 className="section-title" style={{ fontSize: 17 }}>Hi-Res Master Vault ({masterTracks.length})</h3>
+                  </div>
+                  {renderTrackTable(masterTracks)}
+                </>
+              )}
+
               {followedArtists.length > 0 && (
                 <>
                   <div className="section-header">
@@ -1521,6 +1620,32 @@ export default function App() {
                   outline: 'none',
                 }}
               />
+              {shareToast && (
+                <div style={{ marginBottom: 12, fontSize: 12.5, color: '#6ee7b7', fontWeight: 600 }}>
+                  {shareToast}
+                </div>
+              )}
+              <input
+                value={activePlaylist.note || ''}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setPlaylists((prev) =>
+                    prev.map((p) => (p.id === activePlaylist.id ? { ...p, note: val } : p))
+                  );
+                }}
+                placeholder="Add a playlist note or story..."
+                style={{
+                  width: '100%',
+                  background: 'rgba(255,255,255,0.05)',
+                  border: '1px solid rgba(255,255,255,0.1)',
+                  borderRadius: 12,
+                  padding: '8px 14px',
+                  color: 'rgba(255,255,255,0.85)',
+                  fontSize: 13,
+                  marginBottom: 16,
+                  outline: 'none',
+                }}
+              />
               {activePlaylist.tracks.length === 0 ? (
                 <div style={{ color: 'rgba(255,255,255,0.6)' }}>
                   This list is empty. Click <ListPlus size={14} style={{ verticalAlign: 'middle' }} /> on any song to
@@ -1546,6 +1671,11 @@ export default function App() {
           onSelectPreset={handleSelectPreset}
           onChangeBand={handleChangeBand}
           isPlaying={isPlaying}
+          currentTrack={currentTrack}
+          streamQuality={streamQuality}
+          onChangeQuality={setStreamQuality}
+          crossfadeSec={crossfadeSec}
+          onChangeCrossfade={setCrossfadeSec}
         />
 
         {/* Lyrics Drawer */}

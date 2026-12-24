@@ -1,6 +1,6 @@
 import React from 'react';
-import { X, Sparkles, RotateCcw } from 'lucide-react';
-import { EQ_BANDS, EQ_PRESETS } from '../audio/hifiEngine';
+import { X, Sparkles, RotateCcw, Activity } from 'lucide-react';
+import { EQ_BANDS, EQ_PRESETS, hifiEngine } from '../audio/hifiEngine';
 import VisualizerCanvas from './VisualizerCanvas';
 
 export default function HiFiDrawer({
@@ -13,8 +13,14 @@ export default function HiFiDrawer({
   onSelectPreset,
   onChangeBand,
   isPlaying,
+  currentTrack,
+  streamQuality,
+  onChangeQuality,
+  crossfadeSec,
+  onChangeCrossfade,
 }) {
   if (!open) return null;
+  const signal = hifiEngine.evaluateSignalPath(currentTrack);
 
   return (
     <aside className="drawer-panel">
@@ -55,6 +61,72 @@ export default function HiFiDrawer({
         >
           {hifiEnabled ? 'ON' : 'OFF'}
         </button>
+      </div>
+
+      {/* Honest Signal Path & Device Readout */}
+      <div
+        style={{
+          padding: '10px 12px',
+          borderRadius: 12,
+          background: 'rgba(255,255,255,0.04)',
+          border: '1px solid rgba(255,255,255,0.1)',
+          marginBottom: 14,
+          fontSize: 12,
+        }}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 700, color: '#6ee7b7' }}>
+            <Activity size={14} /> Signal Path: {signal.status}
+          </span>
+          {signal.isBitExact && <span className="hifi-pill">BIT-EXACT</span>}
+        </div>
+        <div style={{ color: '#d1d5db' }}>{signal.sourceText}</div>
+        <div style={{ color: '#9ca3af', marginTop: 2 }}>{signal.outputText}</div>
+      </div>
+
+      {/* Streaming Quality & Crossfade */}
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginBottom: 14 }}>
+        <div>
+          <div style={{ fontSize: 10.5, color: '#9ca3af', fontWeight: 700, marginBottom: 4 }}>STREAM QUALITY</div>
+          <select
+            value={streamQuality}
+            onChange={(e) => onChangeQuality(e.target.value)}
+            style={{
+              width: '100%',
+              background: 'rgba(255,255,255,0.08)',
+              color: '#fff',
+              border: '1px solid rgba(255,255,255,0.14)',
+              borderRadius: 9,
+              padding: '6px 8px',
+              fontSize: 12,
+            }}
+          >
+            <option value="auto" style={{ background: '#12101e' }}>Auto (Network)</option>
+            <option value="data_saver" style={{ background: '#12101e' }}>Data Saver (96k AAC)</option>
+            <option value="high" style={{ background: '#12101e' }}>High (320k AAC)</option>
+            <option value="lossless" style={{ background: '#12101e' }}>Lossless / Hi-Res (Masters)</option>
+          </select>
+        </div>
+        <div>
+          <div style={{ fontSize: 10.5, color: '#9ca3af', fontWeight: 700, marginBottom: 4 }}>CROSSFADE / GAPLESS</div>
+          <select
+            value={crossfadeSec}
+            onChange={(e) => onChangeCrossfade(Number(e.target.value))}
+            style={{
+              width: '100%',
+              background: 'rgba(255,255,255,0.08)',
+              color: '#fff',
+              border: '1px solid rgba(255,255,255,0.14)',
+              borderRadius: 9,
+              padding: '6px 8px',
+              fontSize: 12,
+            }}
+          >
+            <option value={0} style={{ background: '#12101e' }}>Gapless (0s)</option>
+            <option value={3} style={{ background: '#12101e' }}>Smooth (3s)</option>
+            <option value={6} style={{ background: '#12101e' }}>DJ Blend (6s)</option>
+          </select>
+        </div>
       </div>
 
       <div style={{ marginBottom: 16 }}>

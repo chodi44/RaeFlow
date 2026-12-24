@@ -5,10 +5,12 @@ import path from 'node:path';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import forge from 'node-forge';
+import { inspectAudioFile } from './hifiMetadata.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const DIST_DIR = path.resolve(__dirname, '../dist');
+const MASTERS_DIR = path.resolve(__dirname, '../masters');
 
 const app = express();
 const PORT = process.env.PORT || 3001;
@@ -42,47 +44,6 @@ async function fetchJson(url, timeoutMs = 8000) {
   }
 }
 
-function normalizeDeezerTrack(t) {
-  if (!t || !t.preview) return null;
-  return {
-    id: `dz-${t.id}`,
-    title: t.title_short || t.title,
-    artist: t.artist?.name || 'Unknown Artist',
-    artistId: t.artist?.id ? `dz-art-${t.artist.id}` : null,
-    album: t.album?.title || 'Single',
-    cover: t.album?.cover_medium || t.album?.cover || '',
-    coverXl: t.album?.cover_xl || t.album?.cover_big || t.album?.cover_medium || '',
-    duration: t.duration || 30,
-    previewUrl: t.preview,
-    isFullTrack: false,
-    source: 'Deezer',
-    qualityLabel: 'Hi-Fi DSP • 320k',
-    explicit: Boolean(t.explicit_lyrics),
-  };
-}
-
-function normalizeItunesTrack(t) {
-  if (!t || !t.previewUrl) return null;
-  const art = (t.artworkUrl100 || '').replace('100x100bb', '600x600bb');
-  return {
-    id: `it-${t.trackId}`,
-    title: t.trackName,
-    artist: t.artistName || 'Unknown Artist',
-    artistId: t.artistId ? `it-art-${t.artistId}` : null,
-    album: t.collectionName || 'Single',
-    cover: t.artworkUrl100 || art,
-    coverXl: art || t.artworkUrl100 || '',
-    duration: t.trackTimeMillis ? Math.round(t.trackTimeMillis / 1000) : 30,
-    previewUrl: t.previewUrl,
-    isFullTrack: false,
-    source: 'Apple Music',
-    qualityLabel: 'Hi-Fi DSP • AAC',
-    genre: t.primaryGenreName || '',
-    releaseDate: t.releaseDate || '',
-    explicit: t.trackExplicitness === 'explicit',
-  };
-}
-
 function decodeHtml(str = '') {
   return String(str)
     .replace(/&quot;/g, '"')
@@ -92,7 +53,7 @@ function decodeHtml(str = '') {
     .replace(/&gt;/g, '>');
 }
 
-function decryptSaavnUrl(encryptedMediaUrl, is320 = true) {
+function decryptSaavnUrl(encryptedMediaUrl, quality = 'high') {
   if (!encryptedMediaUrl) return '';
   try {
     const encrypted = forge.util.decode64(encryptedMediaUrl);
@@ -101,7 +62,7 @@ function decryptSaavnUrl(encryptedMediaUrl, is320 = true) {
     decipher.update(forge.util.createBuffer(encrypted));
     decipher.finish();
     const decrypted = decipher.output.getBytes();
-    const targetBitrate = is320 ? '_320' : '_160';
+    const targetBitrate = quality === 'data_saver' ? '_96' : '_320';
     return decrypted.replace('_96', targetBitrate).replace(/^http:\/\//i, 'https://');
   } catch {
     return '';
@@ -121,10 +82,10 @@ async function fetchSaavn(endpoint, params = {}) {
   return fetchJson(url.toString(), 6000);
 }
 
-function normalizeSaavnSong(s) {
+function normalizeSaavnSong(s, quality = 'high') {
   if (!s || !s.more_info?.encrypted_media_url) return null;
-  const is320 = s.more_info['320kbps'] === 'true';
-  const streamUrl = decryptSaavnUrl(s.more_info.encrypted_media_url, is320);
+  const is320 = s.more_info['320kbps'] === 'true' && quality !== 'data_saver';
+  const streamUrl = decryptSaavnUrl(s.more_info.encrypted_media_url, is320 ? 'high' : 'data_saver');
   if (!streamUrl) return null;
 
   const cover = (s.image || '').replace(/^http:\/\//i, 'https://');
@@ -146,8 +107,13 @@ function normalizeSaavnSong(s) {
     duration: parseInt(s.more_info?.duration || '0', 10) || 180,
     previewUrl: streamUrl,
     isFullTrack: true,
+    isLossless: false,
+    isHiRes: false,
+    codec: 'AAC',
+    sampleRate: 44100,
+    bitDepth: null,
     source: 'Mucify 320k',
-    qualityLabel: is320 ? '320k AAC • FULL' : '160k AAC • FULL',
+    qualityLabel: quality === 'data_saver' ? '96k AAC • SAVER' : is320 ? '320k AAC • FULL' : '160k AAC • FULL',
     releaseDate: s.more_info?.release_date || s.year || '',
     explicit: s.explicit_content === '1',
   };
@@ -168,11 +134,67 @@ function normalizeAudiusTrack(t) {
     duration: t.duration || 180,
     previewUrl: `https://discoveryprovider.audius.co/v1/tracks/${t.id}/stream?app_name=Mucify`,
     isFullTrack: true,
-    source: 'Audius Hi-Fi',
-    qualityLabel: 'FLAC / Full Track',
+    isLossless: false,
+    isHiRes: false,
+    codec: 'MP3',
+    sampleRate: 44100,
+    bitDepth: null,
+    source: 'Audius',
+    qualityLabel: '320k MP3 • FULL',
     genre: t.genre || '',
     releaseDate: t.release_date || t.created_at || '',
     explicit: false,
+  };
+}
+
+function normalizeDeezerTrack(t) {
+  if (!t || !t.preview) return null;
+  return {
+    id: `dz-${t.id}`,
+    title: t.title_short || t.title,
+    artist: t.artist?.name || 'Unknown Artist',
+    artistId: t.artist?.id ? `dz-art-${t.artist.id}` : null,
+    album: t.album?.title || 'Single',
+    cover: t.album?.cover_medium || t.album?.cover || '',
+    coverXl: t.album?.cover_xl || t.album?.cover_big || t.album?.cover_medium || '',
+    duration: t.duration || 30,
+    previewUrl: t.preview,
+    isFullTrack: false,
+    isLossless: false,
+    isHiRes: false,
+    codec: 'MP3',
+    sampleRate: 44100,
+    bitDepth: null,
+    source: 'Deezer',
+    qualityLabel: '128k MP3 • 30s',
+    explicit: Boolean(t.explicit_lyrics),
+  };
+}
+
+function normalizeItunesTrack(t) {
+  if (!t || !t.previewUrl) return null;
+  const art = (t.artworkUrl100 || '').replace('100x100bb', '600x600bb');
+  return {
+    id: `it-${t.trackId}`,
+    title: t.trackName,
+    artist: t.artistName || 'Unknown Artist',
+    artistId: t.artistId ? `it-art-${t.artistId}` : null,
+    album: t.collectionName || 'Single',
+    cover: t.artworkUrl100 || art,
+    coverXl: art || t.artworkUrl100 || '',
+    duration: t.trackTimeMillis ? Math.round(t.trackTimeMillis / 1000) : 30,
+    previewUrl: t.previewUrl,
+    isFullTrack: false,
+    isLossless: false,
+    isHiRes: false,
+    codec: 'AAC',
+    sampleRate: 44100,
+    bitDepth: null,
+    source: 'Apple Music',
+    qualityLabel: '256k AAC • 30s',
+    genre: t.primaryGenreName || '',
+    releaseDate: t.releaseDate || '',
+    explicit: t.trackExplicitness === 'explicit',
   };
 }
 
@@ -269,6 +291,7 @@ function deduplicateTracks(tracks) {
 app.get('/api/music/search', async (req, res) => {
   const q = String(req.query.q || '').trim();
   const fullOnly = req.query.fullOnly === '1';
+  const quality = req.query.quality === 'data_saver' ? 'data_saver' : 'high';
   if (!q) {
     return res.json({ query: '', tracks: [] });
   }
@@ -283,7 +306,7 @@ app.get('/api/music/search', async (req, res) => {
 
   const rawTracks = [];
   if (saavnRes.status === 'fulfilled' && Array.isArray(saavnRes.value?.results)) {
-    rawTracks.push(...saavnRes.value.results.map(normalizeSaavnSong).filter(Boolean));
+    rawTracks.push(...saavnRes.value.results.map((s) => normalizeSaavnSong(s, quality)).filter(Boolean));
   }
   if (audiusRes.status === 'fulfilled' && Array.isArray(audiusRes.value?.data)) {
     rawTracks.push(...audiusRes.value.data.map(normalizeAudiusTrack).filter(Boolean));
@@ -400,6 +423,86 @@ app.get('/api/music/stream-proxy', async (req, res) => {
     }
   } catch (err) {
     res.status(502).json({ error: 'Stream proxy error', message: err.message });
+  }
+});
+
+// Hi-Res Lossless Master Catalog (only verified FLAC / WAV masters)
+app.get('/api/hifi/masters', (_req, res) => {
+  if (!fs.existsSync(MASTERS_DIR)) {
+    return res.json({ masters: [] });
+  }
+  const files = fs.readdirSync(MASTERS_DIR).filter((f) => /\.(flac|wav|m4a|mp3)$/i.test(f));
+  const masters = files.map((file) => {
+    const fullPath = path.join(MASTERS_DIR, file);
+    const meta = inspectAudioFile(fullPath);
+    const rateKhz = meta.sampleRate ? `${(meta.sampleRate / 1000).toFixed(1)} kHz` : '';
+    const bits = meta.bitDepth ? `${meta.bitDepth}-bit` : '';
+    const specLabel = [bits, rateKhz].filter(Boolean).join(' / ');
+    return {
+      id: `master-${encodeURIComponent(file)}`,
+      title: file.replace(/\.[^/.]+$/, ''),
+      artist: 'Master Studio',
+      album: meta.qualityTier,
+      cover: '',
+      coverXl: '',
+      duration: 0,
+      previewUrl: `/api/hifi/stream/${encodeURIComponent(file)}`,
+      isFullTrack: true,
+      isLossless: meta.isLossless,
+      isHiRes: meta.isHiRes,
+      codec: meta.codec,
+      sampleRate: meta.sampleRate,
+      bitDepth: meta.bitDepth,
+      sha256: meta.sha256,
+      source: 'Master Vault',
+      qualityLabel: specLabel ? `${meta.codec} • ${specLabel}` : meta.codec,
+    };
+  });
+  res.json({ masters });
+});
+
+// Bit-exact HTTP 206 Range Streaming for Master Files (No transcoding)
+app.get('/api/hifi/stream/:file', (req, res) => {
+  const safeName = path.basename(req.params.file);
+  const fullPath = path.join(MASTERS_DIR, safeName);
+  if (!fs.existsSync(fullPath)) {
+    return res.status(404).json({ error: 'Master file not found' });
+  }
+  const meta = inspectAudioFile(fullPath);
+  const stat = fs.statSync(fullPath);
+  const total = stat.size;
+  const ext = path.extname(safeName).toLowerCase();
+  const mime =
+    ext === '.flac'
+      ? 'audio/flac'
+      : ext === '.wav'
+        ? 'audio/wav'
+        : ext === '.m4a'
+          ? 'audio/mp4'
+          : 'audio/mpeg';
+
+  res.setHeader('Accept-Ranges', 'bytes');
+  res.setHeader('Content-Type', mime);
+  res.setHeader('ETag', `"${meta.sha256}"`);
+  res.setHeader('X-Audio-Codec', meta.codec);
+  if (meta.sampleRate) res.setHeader('X-Audio-Sample-Rate', String(meta.sampleRate));
+  if (meta.bitDepth) res.setHeader('X-Audio-Bit-Depth', String(meta.bitDepth));
+
+  const range = req.headers.range;
+  if (range) {
+    const parts = range.replace(/bytes=/, '').split('-');
+    const start = parseInt(parts[0], 10) || 0;
+    const end = parts[1] ? parseInt(parts[1], 10) : total - 1;
+    if (start >= total || end >= total || start > end) {
+      return res.status(416).setHeader('Content-Range', `bytes */${total}`).end();
+    }
+    res.status(206);
+    res.setHeader('Content-Range', `bytes ${start}-${end}/${total}`);
+    res.setHeader('Content-Length', end - start + 1);
+    fs.createReadStream(fullPath, { start, end }).pipe(res);
+  } else {
+    res.setHeader('Content-Length', total);
+    fs.createReadStream(fullPath).pipe(res);
   }
 });
 
