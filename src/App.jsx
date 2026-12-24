@@ -109,6 +109,7 @@ export default function App() {
   const [streamQuality, setStreamQuality] = useState(() => loadStorage('mucify_quality', 'high'));
   const [crossfadeSec, setCrossfadeSec] = useState(() => loadStorage('mucify_crossfade', 0));
   const [masterTracks, setMasterTracks] = useState([]);
+  const [installPrompt, setInstallPrompt] = useState(null);
   const preloadRef = useRef(null);
 
   // Music Data (Auto-updated)
@@ -231,38 +232,22 @@ export default function App() {
       .catch(() => {});
   }, []);
 
-  // Preload next track in queue for gapless / crossfade transitions
+  // Capture PWA Install Prompt (Chrome / Android / Edge)
   useEffect(() => {
-    const nextTrack = queueIndex >= 0 && queueIndex + 1 < queue.length ? queue[queueIndex + 1] : null;
-    if (!nextTrack || !preloadRef.current) return;
-    const url = nextTrack.previewUrl.startsWith('blob:') || nextTrack.previewUrl.startsWith('/api/')
-      ? nextTrack.previewUrl
-      : `/api/music/stream-proxy?url=${encodeURIComponent(nextTrack.previewUrl)}`;
-    preloadRef.current.src = url;
-  }, [queue, queueIndex]);
-
-  // Persist resume position
-  useEffect(() => {
-    if (!currentTrack) return;
-    localStorage.setItem('mucify_resume', JSON.stringify({ track: currentTrack, time: currentTime }));
-  }, [currentTrack?.id, Math.floor(currentTime / 5)]);
-  useEffect(() => {
-    localStorage.setItem('mucify_stats', JSON.stringify(stats));
-  }, [stats]);
-  useEffect(() => {
-    localStorage.setItem('mucify_quality', JSON.stringify(streamQuality));
-  }, [streamQuality]);
-  useEffect(() => {
-    localStorage.setItem('mucify_crossfade', JSON.stringify(crossfadeSec));
-  }, [crossfadeSec]);
-
-  // Fetch verified Hi-Res masters if available
-  useEffect(() => {
-    fetch('/api/hifi/masters')
-      .then((r) => r.json())
-      .then((d) => setMasterTracks(d.masters || []))
-      .catch(() => {});
+    const handler = (e) => {
+      e.preventDefault();
+      setInstallPrompt(e);
+    };
+    window.addEventListener('beforeinstallprompt', handler);
+    return () => window.removeEventListener('beforeinstallprompt', handler);
   }, []);
+
+  const handleInstallApp = async () => {
+    if (!installPrompt) return;
+    installPrompt.prompt();
+    await installPrompt.userChoice;
+    setInstallPrompt(null);
+  };
 
   // Preload next track in queue for gapless / crossfade transitions
   useEffect(() => {
@@ -1741,7 +1726,17 @@ export default function App() {
                   <button className="btn-secondary" onClick={() => setAutoSync((v) => !v)}>
                     Auto-Sync: {autoSync ? 'ON' : 'OFF'}
                   </button>
+                  {installPrompt && (
+                    <button className="btn-primary" onClick={handleInstallApp}>
+                      <Download size={15} /> Install RaeFlow App
+                    </button>
+                  )}
                 </div>
+                {!installPrompt && (
+                  <div style={{ marginTop: 12, fontSize: 12, color: 'rgba(255,255,255,0.55)' }}>
+                    To install RaeFlow on your phone: open in Chrome (Android) → tap ⋮ → <b>Install app</b>, or Safari (iPhone) → Share → <b>Add to Home Screen</b>.
+                  </div>
+                )}
               </div>
             </>
           )}
