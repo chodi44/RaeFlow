@@ -105,14 +105,18 @@ export default function FullPlayer({
           style={{
             position: 'fixed',
             inset: 0,
-            zIndex: 60,
+            width: '100vw',
+            height: '100dvh',
+            zIndex: 999,
             background: '#090812',
             display: 'flex',
             flexDirection: 'column',
             alignItems: 'center',
             justifyContent: 'space-between',
-            padding: '20px 24px calc(24px + env(safe-area-inset-bottom, 0px))',
+            padding: 'calc(14px + env(safe-area-inset-top, 0px)) 16px calc(20px + env(safe-area-inset-bottom, 0px))',
             overflowY: 'auto',
+            overflowX: 'hidden',
+            boxSizing: 'border-box',
           }}
         >
           {/* Blurred Album Art Backdrop */}
@@ -211,15 +215,35 @@ export default function FullPlayer({
               </button>
             </div>
 
-            <h2 style={{ margin: '6px 0 4px', fontSize: 24, fontWeight: 800, letterSpacing: '-0.02em' }}>
+            <h2
+              style={{
+                margin: '6px 0 4px',
+                fontSize: 22,
+                fontWeight: 800,
+                letterSpacing: '-0.02em',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+                whiteSpace: 'nowrap',
+              }}
+            >
               {currentTrack.title}
             </h2>
-            <div style={{ color: 'rgba(255,255,255,0.72)', fontSize: 15 }}>{currentTrack.artist}</div>
+            <div
+              style={{
+                color: 'rgba(255,255,255,0.72)',
+                fontSize: 14,
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+                whiteSpace: 'nowrap',
+              }}
+            >
+              {currentTrack.artist}
+            </div>
           </div>
 
           {/* Bottom Controls */}
-          <div style={{ position: 'relative', zIndex: 2, width: '100%', maxWidth: 520 }}>
-            <div className="progress-row" style={{ maxWidth: '100%', marginBottom: 16 }}>
+          <div style={{ position: 'relative', zIndex: 2, width: '100%', maxWidth: 480, minWidth: 0 }}>
+            <div className="progress-row" style={{ width: '100%', maxWidth: '100%', marginBottom: 14 }}>
               <span>{formatTime(currentTime)}</span>
               <input
                 type="range"

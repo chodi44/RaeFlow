@@ -1761,51 +1761,6 @@ export default function App() {
           currentTime={currentTime}
         />
 
-        {/* Immersive Full-Screen Music Player */}
-        <FullPlayer
-          open={immersiveMode}
-          onClose={() => setImmersiveMode(false)}
-          currentTrack={currentTrack}
-          isPlaying={isPlaying}
-          onTogglePlay={togglePlay}
-          onPrev={handlePrev}
-          onNext={handleNext}
-          currentTime={currentTime}
-          duration={duration}
-          onSeek={(t) => {
-            if (audioRef.current) audioRef.current.currentTime = t;
-            setCurrentTime(t);
-          }}
-          shuffle={shuffle}
-          onToggleShuffle={() => setShuffle((s) => !s)}
-          repeatMode={repeatMode}
-          onCycleRepeat={() => setRepeatMode((m) => (m === 'off' ? 'all' : m === 'all' ? 'one' : 'off'))}
-          isLiked={currentTrack ? likedIds.has(currentTrack.id) : false}
-          onToggleLike={toggleLike}
-          onOpenAddMenu={(t) => setAddMenuTrack(t)}
-          onOpenLyrics={() => setShowLyricsDrawer(true)}
-          onOpenHiFi={() => setShowHiFiDrawer(true)}
-          hifiEnabled={hifiEnabled}
-          onToggleHiFi={handleToggleHiFi}
-          volume={volume}
-          muted={muted}
-          onVolumeChange={(v) => {
-            setMuted(false);
-            setVolume(v);
-          }}
-          onToggleMute={() => setMuted((m) => !m)}
-          audioRef={audioRef}
-          fallbackCover={FALLBACK_COVER}
-          sleepMinutesLeft={sleepMinutesLeft}
-          onCycleSleepTimer={() =>
-            setSleepMinutesLeft((m) => (m === 0 ? 15 : m <= 15 ? 30 : m <= 30 ? 60 : 0))
-          }
-          playbackRate={playbackRate}
-          onCyclePlaybackRate={() =>
-            setPlaybackRate((r) => (r === 1 ? 1.25 : r === 1.25 ? 1.5 : r === 1.5 ? 0.75 : 1))
-          }
-        />
-
         {/* Profile & Audio Settings Modal */}
         {showProfileModal && (
           <div
@@ -2160,6 +2115,50 @@ export default function App() {
           />
         </div>
       </footer>
+      {/* Immersive Full-Screen Music Player (rendered outside .main-view so backdrop-filter never clips fixed positioning) */}
+      <FullPlayer
+        open={immersiveMode}
+        onClose={() => setImmersiveMode(false)}
+        currentTrack={currentTrack}
+        isPlaying={isPlaying}
+        onTogglePlay={togglePlay}
+        onPrev={handlePrev}
+        onNext={handleNext}
+        currentTime={currentTime}
+        duration={duration}
+        onSeek={(t) => {
+          if (audioRef.current) audioRef.current.currentTime = t;
+          setCurrentTime(t);
+        }}
+        shuffle={shuffle}
+        onToggleShuffle={() => setShuffle((s) => !s)}
+        repeatMode={repeatMode}
+        onCycleRepeat={() => setRepeatMode((m) => (m === 'off' ? 'all' : m === 'all' ? 'one' : 'off'))}
+        isLiked={currentTrack ? likedIds.has(currentTrack.id) : false}
+        onToggleLike={toggleLike}
+        onOpenAddMenu={(t) => setAddMenuTrack(t)}
+        onOpenLyrics={() => setShowLyricsDrawer(true)}
+        onOpenHiFi={() => setShowHiFiDrawer(true)}
+        hifiEnabled={hifiEnabled}
+        onToggleHiFi={handleToggleHiFi}
+        volume={volume}
+        muted={muted}
+        onVolumeChange={(v) => {
+          setMuted(false);
+          setVolume(v);
+        }}
+        onToggleMute={() => setMuted((m) => !m)}
+        audioRef={audioRef}
+        fallbackCover={FALLBACK_COVER}
+        sleepMinutesLeft={sleepMinutesLeft}
+        onCycleSleepTimer={() =>
+          setSleepMinutesLeft((m) => (m === 0 ? 15 : m <= 15 ? 30 : m <= 30 ? 60 : 0))
+        }
+        playbackRate={playbackRate}
+        onCyclePlaybackRate={() =>
+          setPlaybackRate((r) => (r === 1 ? 1.25 : r === 1.25 ? 1.5 : r === 1.5 ? 0.75 : 1))
+        }
+      />
     </div>
   );
 }
