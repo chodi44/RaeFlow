@@ -18,6 +18,8 @@ import {
   Moon,
   Gauge,
   Download,
+  ListOrdered,
+  Trash2,
 } from 'lucide-react';
 import VisualizerCanvas from './VisualizerCanvas';
 
@@ -62,8 +64,12 @@ export default function FullPlayer({
   onCyclePlaybackRate,
   onDownload,
   isDownloaded,
+  queue = [],
+  queueIndex = -1,
+  onSelectQueueIndex,
+  onRemoveFromQueue,
 }) {
-  const [tab, setTab] = useState('song'); // 'song' | 'wave'
+  const [tab, setTab] = useState('song'); // 'song' | 'wave' | 'queue'
   const [devices, setDevices] = useState([]);
   const [selectedDevice, setSelectedDevice] = useState('default');
 
@@ -176,6 +182,13 @@ export default function FullPlayer({
               >
                 Hi-Fi Wave
               </button>
+              <button
+                className={`filter-pill ${tab === 'queue' ? 'active' : ''}`}
+                style={{ padding: '5px 14px', fontSize: 12 }}
+                onClick={() => setTab('queue')}
+              >
+                Queue ({Math.max(0, queue.length - queueIndex - 1)})
+              </button>
             </div>
 
             <button className="glass-circle-btn" onClick={() => onOpenAddMenu(currentTrack)} title="Add to My List">
@@ -186,11 +199,18 @@ export default function FullPlayer({
           {/* Center Artwork / Visualizer */}
           <div style={{ position: 'relative', zIndex: 2, textAlign: 'center', width: '100%', maxWidth: 460, margin: '12px 0' }}>
             {tab === 'song' ? (
-              <img
+              <motion.img
                 src={currentTrack.coverXl || currentTrack.cover || fallbackCover}
                 alt={currentTrack.title}
                 onError={(e) => { e.currentTarget.src = fallbackCover; }}
                 className={isPlaying ? 'float-art' : ''}
+                drag="x"
+                dragConstraints={{ left: 0, right: 0 }}
+                dragElastic={0.25}
+                onDragEnd={(_e, info) => {
+                  if (info.offset.x < -60) onNext();
+                  else if (info.offset.x > 60) onPrev();
+                }}
                 style={{
                   width: 'min(260px, 66vw)',
                   height: 'min(260px, 66vw)',
@@ -199,11 +219,74 @@ export default function FullPlayer({
                   border: '1px solid rgba(255,255,255,0.24)',
                   boxShadow: '0 24px 65px rgba(0,0,0,0.65)',
                   marginBottom: 16,
+                  cursor: 'grab',
                 }}
               />
-            ) : (
+            ) : tab === 'wave' ? (
               <div style={{ marginBottom: 18 }}>
                 <VisualizerCanvas isPlaying={isPlaying} height={190} />
+              </div>
+            ) : (
+              <div
+                style={{
+                  maxHeight: 240,
+                  overflowY: 'auto',
+                  textAlign: 'left',
+                  background: 'rgba(255,255,255,0.06)',
+                  border: '1px solid rgba(255,255,255,0.12)',
+                  borderRadius: 16,
+                  padding: 10,
+                  marginBottom: 14,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 6,
+                }}
+              >
+                {queue.slice(queueIndex + 1).length === 0 ? (
+                  <div style={{ fontSize: 13, color: 'rgba(255,255,255,0.6)', padding: 12, textAlign: 'center' }}>
+                    Queue is empty. Play any playlist or mix!
+                  </div>
+                ) : (
+                  queue.slice(queueIndex + 1).map((t, offset) => {
+                    const realIdx = queueIndex + 1 + offset;
+                    return (
+                      <div
+                        key={`${t.id}-${realIdx}`}
+                        onClick={() => onSelectQueueIndex?.(realIdx)}
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: 10,
+                          padding: '7px 8px',
+                          borderRadius: 10,
+                          background: 'rgba(255,255,255,0.05)',
+                          cursor: 'pointer',
+                        }}
+                      >
+                        <img
+                          src={t.cover || fallbackCover}
+                          alt={t.title}
+                          onError={(e) => { e.currentTarget.src = fallbackCover; }}
+                          style={{ width: 36, height: 36, borderRadius: 8, objectFit: 'cover' }}
+                        />
+                        <div style={{ minWidth: 0, flex: 1 }}>
+                          <div className="track-title" style={{ fontSize: 13 }}>{t.title}</div>
+                          <div className="track-artist" style={{ fontSize: 11 }}>{t.artist}</div>
+                        </div>
+                        <button
+                          className="icon-btn"
+                          style={{ padding: 4 }}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onRemoveFromQueue?.(realIdx);
+                          }}
+                        >
+                          <Trash2 size={14} />
+                        </button>
+                      </div>
+                    );
+                  })
+                )}
               </div>
             )}
 

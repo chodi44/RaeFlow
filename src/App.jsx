@@ -2018,7 +2018,19 @@ export default function App() {
             }
           }}
           onClick={() => setImmersiveMode(true)}
+          style={{ position: 'relative', overflow: 'hidden' }}
         >
+          <div
+            style={{
+              position: 'absolute',
+              left: 0,
+              bottom: 0,
+              height: 2.5,
+              width: `${duration > 0 ? Math.min(100, (currentTime / duration) * 100) : 0}%`,
+              background: 'var(--gradient-aura)',
+              transition: 'width 0.2s linear',
+            }}
+          />
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0, flex: 1 }}>
             <img
               src={currentTrack.cover || FALLBACK_COVER}
@@ -2262,6 +2274,10 @@ export default function App() {
         }
         onDownload={handleDownloadTrack}
         isDownloaded={currentTrack ? downloadedIds.has(currentTrack.id) : false}
+        queue={queue}
+        queueIndex={queueIndex}
+        onSelectQueueIndex={(idx) => setQueueIndex(idx)}
+        onRemoveFromQueue={(idx) => setQueue((prev) => prev.filter((_, i) => i !== idx))}
       />
     </div>
   );
