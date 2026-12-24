@@ -21,6 +21,7 @@ export default function HiFiDrawer({
 }) {
   if (!open) return null;
   const signal = hifiEngine.evaluateSignalPath(currentTrack);
+  const caps = hifiEngine.getOutputCapabilities();
 
   return (
     <aside className="drawer-panel">
@@ -82,6 +83,9 @@ export default function HiFiDrawer({
         </div>
         <div style={{ color: '#d1d5db' }}>{signal.sourceText}</div>
         <div style={{ color: '#9ca3af', marginTop: 2 }}>{signal.outputText}</div>
+        <div style={{ color: '#9ca3af', marginTop: 2, fontSize: 11 }}>
+          Network: {caps.effectiveType.toUpperCase()} {caps.baseLatencyMs !== null ? `• Latency: ${caps.baseLatencyMs}ms` : ''}
+        </div>
       </div>
 
       {/* Streaming Quality & Crossfade */}

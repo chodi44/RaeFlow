@@ -719,8 +719,8 @@ export default function App() {
   const activePlaylist = playlists.find((p) => p.id === activePlaylistId);
   const heroTrack = latestData.fullTracks[0] || latestData.chartTracks[0] || latestData.latestHits[0];
 
-  const renderTrackCards = (tracks) => (
-    <div className="card-grid">
+  const renderTrackCards = (tracks, horizontalMobile = false) => (
+    <div className={`card-grid ${horizontalMobile ? 'h-scroll-mobile' : ''}`}>
       {tracks.map((track) => {
         const playingThis = currentTrack?.id === track.id;
         return (
@@ -1271,10 +1271,20 @@ export default function App() {
               {latestData.fullTracks.length > 0 && homeFilter === 'All' && (
                 <>
                   <div className="section-header">
-                    <h2 className="section-title">Full-Length Hi-Fi Releases</h2>
-                    <span className="hifi-pill">FLAC / FULL</span>
+                    <h2 className="section-title">New Releases & Full Tracks</h2>
+                    <span className="hifi-pill">FULL 320K</span>
                   </div>
-                  {renderTrackCards(latestData.fullTracks.slice(0, 10))}
+                  {renderTrackCards(latestData.fullTracks.slice(0, 10), true)}
+                </>
+              )}
+
+              {recentTracks.length > 0 && homeFilter === 'All' && (
+                <>
+                  <div className="section-header">
+                    <h2 className="section-title">Recently Played</h2>
+                    <span style={{ fontSize: 12, color: 'rgba(255,255,255,0.5)' }}>Jump back in</span>
+                  </div>
+                  {renderTrackCards(recentTracks.slice(0, 8), true)}
                 </>
               )}
             </>
@@ -1560,6 +1570,71 @@ export default function App() {
                       {Object.entries(stats.songCounts || {}).sort((a, b) => b[1] - a[1])[0]?.[0] || '—'}
                     </div>
                   </div>
+                </div>
+              </div>
+            </>
+          )}
+
+          {view === 'profile' && (
+            <>
+              <h2 className="section-title" style={{ marginBottom: 16 }}>
+                Profile & Hi-Res Audio
+              </h2>
+              <div
+                style={{
+                  padding: 18,
+                  borderRadius: 18,
+                  background: 'var(--glass-bg)',
+                  border: '1px solid var(--glass-border)',
+                  marginBottom: 16,
+                }}
+              >
+                <label style={{ display: 'block', fontSize: 12, color: 'rgba(255,255,255,0.6)', marginBottom: 6 }}>
+                  Display Name
+                </label>
+                <input
+                  value={userName}
+                  onChange={(e) => setUserName(e.target.value)}
+                  style={{
+                    width: '100%',
+                    background: 'rgba(255,255,255,0.08)',
+                    border: '1px solid rgba(255,255,255,0.16)',
+                    borderRadius: 10,
+                    padding: '9px 12px',
+                    color: '#fff',
+                    marginBottom: 14,
+                    outline: 'none',
+                  }}
+                />
+                <div style={{ fontSize: 12, color: 'rgba(255,255,255,0.6)', marginBottom: 8 }}>
+                  Taste Profile (Preferred Languages)
+                </div>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 16 }}>
+                  {['English', 'Hindi', 'Telugu', 'Punjabi', 'Tamil', 'K-Pop'].map((lang) => {
+                    const active = tasteLanguages.includes(lang);
+                    return (
+                      <button
+                        key={lang}
+                        className={`filter-pill ${active ? 'active' : ''}`}
+                        style={{ padding: '5px 12px', fontSize: 12 }}
+                        onClick={() =>
+                          setTasteLanguages((prev) =>
+                            prev.includes(lang) ? prev.filter((l) => l !== lang) : [...prev, lang]
+                          )
+                        }
+                      >
+                        {lang}
+                      </button>
+                    );
+                  })}
+                </div>
+                <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+                  <button className="btn-secondary" onClick={() => setShowHiFiDrawer(true)}>
+                    <Sliders size={15} /> Open Hi-Res Audio & EQ
+                  </button>
+                  <button className="btn-secondary" onClick={() => setAutoSync((v) => !v)}>
+                    Auto-Sync: {autoSync ? 'ON' : 'OFF'}
+                  </button>
                 </div>
               </div>
             </>
@@ -1873,9 +1948,20 @@ export default function App() {
         fallbackCover={FALLBACK_COVER}
       />
 
-      {/* MOBILE MINI-PLAYER */}
+      {/* MOBILE MINI-PLAYER (Swipe up to expand Full Player) */}
       {currentTrack && (
-        <div className="mobile-mini-player" onClick={() => setImmersiveMode(true)}>
+        <motion.div
+          className="mobile-mini-player"
+          drag="y"
+          dragConstraints={{ top: 0, bottom: 0 }}
+          dragElastic={{ top: 0.35, bottom: 0 }}
+          onDragEnd={(_e, info) => {
+            if (info.offset.y < -35 || info.velocity.y < -250) {
+              setImmersiveMode(true);
+            }
+          }}
+          onClick={() => setImmersiveMode(true)}
+        >
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0, flex: 1 }}>
             <img
               src={currentTrack.cover || FALLBACK_COVER}
@@ -1885,7 +1971,9 @@ export default function App() {
             />
             <div style={{ minWidth: 0 }}>
               <div className="track-title" style={{ fontSize: 13.5 }}>{currentTrack.title}</div>
-              <div className="track-artist" style={{ fontSize: 11.5 }}>{currentTrack.artist}</div>
+              <div className="track-artist" style={{ fontSize: 11.5 }}>
+                {currentTrack.artist} • {currentTrack.codec || 'AAC'}
+              </div>
             </div>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 4 }} onClick={(e) => e.stopPropagation()}>
@@ -1903,10 +1991,10 @@ export default function App() {
               <SkipForward size={18} />
             </button>
           </div>
-        </div>
+        </motion.div>
       )}
 
-      {/* MOBILE BOTTOM NAVIGATION */}
+      {/* MOBILE BOTTOM NAVIGATION (Home, Discover, AI, Library, Profile) */}
       <nav className="mobile-nav">
         <button
           className={`mobile-nav-btn ${view === 'home' ? 'active' : ''}`}
@@ -1916,32 +2004,32 @@ export default function App() {
           <span>Home</span>
         </button>
         <button
+          className={`mobile-nav-btn ${view === 'explore' || view === 'search' ? 'active' : ''}`}
+          onClick={() => setView('explore')}
+        >
+          <Compass size={18} />
+          <span>Discover</span>
+        </button>
+        <button
           className={`mobile-nav-btn ${view === 'mood' ? 'active' : ''}`}
           onClick={() => setView('mood')}
         >
           <Wand2 size={18} />
-          <span>AI Mood</span>
-        </button>
-        <button
-          className={`mobile-nav-btn ${view === 'search' ? 'active' : ''}`}
-          onClick={() => setView('search')}
-        >
-          <Search size={18} />
-          <span>Search</span>
-        </button>
-        <button
-          className={`mobile-nav-btn ${view === 'explore' ? 'active' : ''}`}
-          onClick={() => setView('explore')}
-        >
-          <Compass size={18} />
-          <span>Explore</span>
+          <span>AI</span>
         </button>
         <button
           className={`mobile-nav-btn ${['library', 'liked', 'recent', 'playlist'].includes(view) ? 'active' : ''}`}
           onClick={() => setView('library')}
         >
           <ListMusic size={18} />
-          <span>My List</span>
+          <span>Library</span>
+        </button>
+        <button
+          className={`mobile-nav-btn ${view === 'profile' ? 'active' : ''}`}
+          onClick={() => setView('profile')}
+        >
+          <User size={18} />
+          <span>Profile</span>
         </button>
       </nav>
 
