@@ -411,6 +411,13 @@ export default function App() {
     }));
   };
 
+  // Keep native audio.loop synced for reliable lock-screen Repeat One
+  useEffect(() => {
+    if (audioRef.current) {
+      audioRef.current.loop = repeatMode === 'one';
+    }
+  }, [repeatMode]);
+
   useEffect(() => {
     const audio = audioRef.current;
     if (!audio || !currentTrack) return;
@@ -426,8 +433,11 @@ export default function App() {
       currentTrack.previewUrl.startsWith('blob:') || currentTrack.previewUrl.startsWith('/api/')
         ? currentTrack.previewUrl
         : `/api/music/stream-proxy?url=${encodeURIComponent(currentTrack.previewUrl)}`;
-    audio.src = srcUrl;
+    if (audio.src !== new URL(srcUrl, window.location.href).href) {
+      audio.src = srcUrl;
+    }
     audio.volume = muted ? 0 : volume;
+    audio.playbackRate = playbackRate;
     audio
       .play()
       .then(() => setIsPlaying(true))
@@ -460,19 +470,31 @@ export default function App() {
     if (!queue.length) return;
     if (repeatMode === 'one' && audioRef.current) {
       audioRef.current.currentTime = 0;
-      audioRef.current.play();
+      audioRef.current.play().catch(() => {});
       return;
     }
+    let nextIdx = -1;
     if (shuffle && queue.length > 1) {
-      let nextIdx = Math.floor(Math.random() * queue.length);
+      nextIdx = Math.floor(Math.random() * queue.length);
       if (nextIdx === queueIndex) nextIdx = (queueIndex + 1) % queue.length;
-      setQueueIndex(nextIdx);
-      return;
-    }
-    if (queueIndex + 1 < queue.length) {
-      setQueueIndex(queueIndex + 1);
+    } else if (queueIndex + 1 < queue.length) {
+      nextIdx = queueIndex + 1;
     } else if (repeatMode === 'all') {
-      setQueueIndex(0);
+      nextIdx = 0;
+    }
+
+    if (nextIdx >= 0) {
+      const nextTrack = queue[nextIdx];
+      // Start next track immediately on the same audio element so mobile lock-screen session never drops
+      if (audioRef.current && nextTrack?.previewUrl) {
+        const nextUrl =
+          nextTrack.previewUrl.startsWith('blob:') || nextTrack.previewUrl.startsWith('/api/')
+            ? nextTrack.previewUrl
+            : `/api/music/stream-proxy?url=${encodeURIComponent(nextTrack.previewUrl)}`;
+        audioRef.current.src = nextUrl;
+        audioRef.current.play().catch(() => {});
+      }
+      setQueueIndex(nextIdx);
     } else {
       setIsPlaying(false);
     }
