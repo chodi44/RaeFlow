@@ -422,8 +422,12 @@ export default function App() {
     const audio = audioRef.current;
     if (!audio || !currentTrack) return;
 
-    hifiEngine.init(audio);
-    hifiEngine.resume();
+    // On mobile, keep native <audio> pipeline unhooked from AudioContext so the OS
+    // does NOT suspend audio when the phone screen turns off!
+    if (!isMobileBrowser) {
+      hifiEngine.init(audio);
+      hifiEngine.resume();
+    }
 
     const srcUrl =
       currentTrack.previewUrl.startsWith('blob:') || currentTrack.previewUrl.startsWith('/api/')
@@ -435,7 +439,7 @@ export default function App() {
       .play()
       .then(() => setIsPlaying(true))
       .catch(() => setIsPlaying(false));
-  }, [currentTrack?.id]);
+  }, [currentTrack?.id, isMobileBrowser]);
 
   useEffect(() => {
     if (audioRef.current) {
@@ -446,8 +450,10 @@ export default function App() {
   const togglePlay = async () => {
     const audio = audioRef.current;
     if (!audio || !currentTrack) return;
-    hifiEngine.init(audio);
-    await hifiEngine.resume();
+    if (!isMobileBrowser) {
+      hifiEngine.init(audio);
+      await hifiEngine.resume();
+    }
     if (isPlaying) {
       audio.pause();
       setIsPlaying(false);
@@ -489,6 +495,14 @@ export default function App() {
     else if (repeatMode === 'all') setQueueIndex(queue.length - 1);
   };
 
+  const isMobileBrowser = useMemo(
+    () =>
+      typeof window !== 'undefined' &&
+      (/Mobi|Android|iPhone|iPad/i.test(navigator.userAgent) ||
+        window.matchMedia?.('(pointer: coarse)')?.matches),
+    []
+  );
+
   // Media Session API: Lock-screen controls & background audio when phone screen is off
   useEffect(() => {
     if (!('mediaSession' in navigator) || !currentTrack) return;
@@ -496,10 +510,10 @@ export default function App() {
     navigator.mediaSession.metadata = new MediaMetadata({
       title: currentTrack.title,
       artist: currentTrack.artist,
-      album: currentTrack.album || 'Mucify Hi-Fi',
+      album: currentTrack.album || 'RaeFlow Hi-Fi',
       artwork: [
-        { src: currentTrack.cover || '', sizes: '250x250', type: 'image/jpeg' },
-        { src: currentTrack.coverXl || currentTrack.cover || '', sizes: '512x512', type: 'image/jpeg' },
+        { src: currentTrack.cover || FALLBACK_COVER, sizes: '250x250', type: 'image/jpeg' },
+        { src: currentTrack.coverXl || currentTrack.cover || FALLBACK_COVER, sizes: '512x512', type: 'image/jpeg' },
       ],
     });
 
@@ -522,11 +536,26 @@ export default function App() {
     });
   }, [currentTrack, isPlaying, handleNext]);
 
-  // Keep AudioContext & audio playing smoothly when phone screen locks or app goes background
+  // Update lock-screen progress bar
+  useEffect(() => {
+    if (!('mediaSession' in navigator) || !navigator.mediaSession.setPositionState) return;
+    if (!duration || !Number.isFinite(duration) || currentTime > duration) return;
+    try {
+      navigator.mediaSession.setPositionState({
+        duration,
+        playbackRate,
+        position: Math.max(0, currentTime),
+      });
+    } catch {
+      // Ignore if browser rejects state
+    }
+  }, [duration, Math.floor(currentTime), playbackRate]);
+
+  // Keep audio playing smoothly when phone screen locks or app goes background
   useEffect(() => {
     const onVisibility = () => {
       if (isPlaying) {
-        hifiEngine.resume();
+        if (!isMobileBrowser) hifiEngine.resume();
         if (audioRef.current && audioRef.current.paused) {
           audioRef.current.play().catch(() => {});
         }
@@ -534,7 +563,7 @@ export default function App() {
     };
     document.addEventListener('visibilitychange', onVisibility);
     return () => document.removeEventListener('visibilitychange', onVisibility);
-  }, [isPlaying]);
+  }, [isPlaying, isMobileBrowser]);
 
   const handleDownloadTrack = async (track, e) => {
     if (e) e.stopPropagation();
