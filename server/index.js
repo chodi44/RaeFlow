@@ -121,8 +121,10 @@ function normalizeSaavnSong(s, quality = 'high') {
 
 function normalizeAudiusTrack(t) {
   if (!t || !t.id) return null;
-  const art = t.artwork?.['480x480'] || t.artwork?.['150x150'] || '';
-  const artXl = t.artwork?.['1000x1000'] || t.artwork?.['480x480'] || art;
+  const rawArt = t.artwork?.['480x480'] || t.artwork?.['150x150'] || '';
+  const rawArtXl = t.artwork?.['1000x1000'] || t.artwork?.['480x480'] || rawArt;
+  const art = rawArt ? `/api/music/image-proxy?url=${encodeURIComponent(rawArt)}` : '';
+  const artXl = rawArtXl ? `/api/music/image-proxy?url=${encodeURIComponent(rawArtXl)}` : '';
   return {
     id: `au-${t.id}`,
     title: t.title,
@@ -386,6 +388,40 @@ app.get('/api/music/lyrics', async (req, res) => {
     } catch {
       return res.json({ found: false, syncedLyrics: null, plainLyrics: null });
     }
+  }
+});
+
+const FALLBACK_SVG = `<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 200'><defs><linearGradient id='g' x1='0' y1='0' x2='1' y2='1'><stop offset='0%' stop-color='#8b5cf6'/><stop offset='50%' stop-color='#ec4899'/><stop offset='100%' stop-color='#f97316'/></linearGradient></defs><rect width='200' height='200' rx='24' fill='url(%23g)'/><circle cx='100' cy='100' r='36' fill='rgba(255,255,255,0.2)'/><path d='M108 72v42.5a13.5 13.5 0 1 1-6-11.2V80h20v10h-14z' fill='white'/></svg>`;
+
+// Image proxy with fast 2.5s timeout + clean 200 SVG fallback (eliminates 502/503/timeout console errors)
+app.get('/api/music/image-proxy', async (req, res) => {
+  const targetUrl = String(req.query.url || '');
+  if (!targetUrl || !/^https?:\/\//i.test(targetUrl)) {
+    res.setHeader('Content-Type', 'image/svg+xml');
+    return res.status(200).send(FALLBACK_SVG);
+  }
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 2500);
+  try {
+    const upstream = await fetch(targetUrl, {
+      signal: controller.signal,
+      headers: { 'User-Agent': 'Mucify-HiFi-App/1.0' },
+    });
+    if (!upstream.ok) {
+      res.setHeader('Content-Type', 'image/svg+xml');
+      res.setHeader('Cache-Control', 'public, max-age=3600');
+      return res.status(200).send(FALLBACK_SVG);
+    }
+    res.setHeader('Content-Type', upstream.headers.get('content-type') || 'image/jpeg');
+    res.setHeader('Cache-Control', 'public, max-age=86400');
+    const buf = Buffer.from(await upstream.arrayBuffer());
+    return res.status(200).send(buf);
+  } catch {
+    res.setHeader('Content-Type', 'image/svg+xml');
+    res.setHeader('Cache-Control', 'public, max-age=3600');
+    return res.status(200).send(FALLBACK_SVG);
+  } finally {
+    clearTimeout(timer);
   }
 });
 
