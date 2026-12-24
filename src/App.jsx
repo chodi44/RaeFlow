@@ -164,6 +164,13 @@ export default function App() {
   const likedIds = useMemo(() => new Set(likedTracks.map((t) => t.id)), [likedTracks]);
   const downloadedIds = useMemo(() => new Set(downloadedTracks.map((t) => t.id)), [downloadedTracks]);
   const followedSet = useMemo(() => new Set(followedArtists), [followedArtists]);
+  const isMobileBrowser = useMemo(
+    () =>
+      typeof window !== 'undefined' &&
+      (/Mobi|Android|iPhone|iPad/i.test(navigator.userAgent) ||
+        window.matchMedia?.('(pointer: coarse)')?.matches),
+    []
+  );
 
   // Extract unique trending artists from live data
   const trendingArtists = useMemo(() => {
@@ -480,14 +487,6 @@ export default function App() {
     if (queueIndex > 0) setQueueIndex(queueIndex - 1);
     else if (repeatMode === 'all') setQueueIndex(queue.length - 1);
   };
-
-  const isMobileBrowser = useMemo(
-    () =>
-      typeof window !== 'undefined' &&
-      (/Mobi|Android|iPhone|iPad/i.test(navigator.userAgent) ||
-        window.matchMedia?.('(pointer: coarse)')?.matches),
-    []
-  );
 
   // Media Session API: Lock-screen controls & background audio when phone screen is off
   useEffect(() => {
