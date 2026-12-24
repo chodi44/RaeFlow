@@ -245,23 +245,51 @@ export default function App() {
       .catch(() => {});
   }, []);
 
-  // Load Neon Auth session & sync cloud state from Neon Postgres
-  const loadCloudState = useCallback(async () => {
+  // Load Neon Auth session or 90-day persistent device token & sync cloud state
+  const getActiveToken = useCallback(async () => {
     try {
       const { data: sessionData } = await authClient.getSession();
-      if (!sessionData?.user) {
+      if (sessionData?.user) {
+        const { data: tokenData } = await authClient.token();
+        if (tokenData?.token) {
+          // Mint/refresh 90-day device token for reliable mobile persistence
+          const dtRes = await fetch('/api/auth/device-token', {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${tokenData.token}` },
+          });
+          if (dtRes.ok) {
+            const { deviceToken } = await dtRes.json();
+            if (deviceToken) {
+              localStorage.setItem(
+                'raeflow_device_auth',
+                JSON.stringify({ token: deviceToken, user: sessionData.user })
+              );
+              return { token: deviceToken, user: sessionData.user };
+            }
+          }
+          return { token: tokenData.token, user: sessionData.user };
+        }
+      }
+    } catch {
+      // Fallback to cached device token below
+    }
+    const cached = loadStorage('raeflow_device_auth', null);
+    if (cached?.token && cached?.user) return cached;
+    return null;
+  }, []);
+
+  const loadCloudState = useCallback(async () => {
+    try {
+      const active = await getActiveToken();
+      if (!active?.user || !active?.token) {
         setAuthSession(null);
         return;
       }
-      setAuthSession(sessionData);
-      if (sessionData.user.name) setUserName(sessionData.user.name);
-
-      const { data: tokenData } = await authClient.token();
-      const jwt = tokenData?.token;
-      if (!jwt) return;
+      setAuthSession({ user: active.user });
+      if (active.user.name) setUserName(active.user.name);
 
       const res = await fetch('/api/user/state', {
-        headers: { Authorization: `Bearer ${jwt}` },
+        headers: { Authorization: `Bearer ${active.token}` },
       });
       if (!res.ok) return;
       const { state } = await res.json();
@@ -279,7 +307,7 @@ export default function App() {
     } catch {
       // Ignore if offline or unauthenticated
     }
-  }, []);
+  }, [getActiveToken]);
 
   useEffect(() => {
     loadCloudState();
@@ -290,15 +318,14 @@ export default function App() {
     if (!authSession?.user) return;
     const timer = setTimeout(async () => {
       try {
-        const { data: tokenData } = await authClient.token();
-        const jwt = tokenData?.token;
-        if (!jwt) return;
+        const active = await getActiveToken();
+        if (!active?.token) return;
         setCloudSyncStatus('Saving...');
         const res = await fetch('/api/user/state', {
           method: 'PUT',
           headers: {
             'Content-Type': 'application/json',
-            Authorization: `Bearer ${jwt}`,
+            Authorization: `Bearer ${active.token}`,
           },
           body: JSON.stringify({
             email: authSession.user.email,
@@ -320,6 +347,7 @@ export default function App() {
     return () => clearTimeout(timer);
   }, [
     authSession?.user?.id,
+    getActiveToken,
     userName,
     tasteLanguages,
     likedTracks,
@@ -331,7 +359,8 @@ export default function App() {
   ]);
 
   const handleSignOut = async () => {
-    await authClient.signOut();
+    localStorage.removeItem('raeflow_device_auth');
+    await authClient.signOut().catch(() => {});
     setAuthSession(null);
     setCloudSyncStatus('');
   };

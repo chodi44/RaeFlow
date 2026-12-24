@@ -5,6 +5,7 @@ import path from 'node:path';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import forge from 'node-forge';
+import crypto from 'node:crypto';
 import 'dotenv/config';
 import { neon } from '@neondatabase/serverless';
 import { createRemoteJWKSet, jwtVerify } from 'jose';
@@ -16,10 +17,40 @@ const JWKS_URL =
 const jwks = createRemoteJWKSet(new URL(JWKS_URL));
 const sql = process.env.DATABASE_URL ? neon(process.env.DATABASE_URL) : null;
 
+const DEVICE_SECRET =
+  process.env.DEVICE_TOKEN_SECRET ||
+  crypto.createHash('sha256').update(process.env.DATABASE_URL || 'raeflow-local-secret').digest('hex');
+
+function signDeviceToken(userId, email) {
+  const exp = Date.now() + 90 * 24 * 60 * 60 * 1000; // 90 days
+  const payload = Buffer.from(JSON.stringify({ sub: userId, email, exp })).toString('base64url');
+  const sig = crypto.createHmac('sha256', DEVICE_SECRET).update(payload).digest('base64url');
+  return `rf.${payload}.${sig}`;
+}
+
+function verifyDeviceToken(token) {
+  if (!token || !token.startsWith('rf.')) return null;
+  const parts = token.split('.');
+  if (parts.length !== 3) return null;
+  const [, payload, sig] = parts;
+  const expected = crypto.createHmac('sha256', DEVICE_SECRET).update(payload).digest('base64url');
+  if (sig !== expected) return null;
+  try {
+    const data = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
+    if (!data.sub || (data.exp && Date.now() > data.exp)) return null;
+    return { userId: String(data.sub), email: String(data.email || '') };
+  } catch {
+    return null;
+  }
+}
+
 async function verifyAuthUser(req) {
   const header = req.headers.authorization || '';
   const token = header.startsWith('Bearer ') ? header.slice(7).trim() : '';
   if (!token) return null;
+  if (token.startsWith('rf.')) {
+    return verifyDeviceToken(token);
+  }
   try {
     const { payload } = await jwtVerify(token, jwks);
     return {
@@ -226,6 +257,16 @@ function normalizeItunesTrack(t) {
 
 app.get('/api/health', (_req, res) => {
   res.json({ ok: true, service: 'raeflow-api', db: Boolean(sql), time: new Date().toISOString() });
+});
+
+// Exchange Neon Auth JWT for a 90-day persistent device token (survives mobile browser/app restarts)
+app.post('/api/auth/device-token', async (req, res) => {
+  const authUser = await verifyAuthUser(req);
+  if (!authUser || !authUser.userId) {
+    return res.status(401).json({ error: 'Unauthorized' });
+  }
+  const deviceToken = signDeviceToken(authUser.userId, authUser.email);
+  return res.json({ deviceToken, user: authUser });
 });
 
 // Cloud Sync: Load user playlists, likes, history, and profile from Neon Postgres
