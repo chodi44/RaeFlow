@@ -94,7 +94,7 @@ export default function App() {
   const [view, setView] = useState('home'); // 'home' | 'mood' | 'explore' | 'search' | 'liked' | 'recent' | 'library' | 'playlist'
   const [activePlaylistId, setActivePlaylistId] = useState(null);
   const [homeFilter, setHomeFilter] = useState('All');
-  const [fullOnly, setFullOnly] = useState(false);
+  const [fullOnly, setFullOnly] = useState(true);
   const fileInputRef = useRef(null);
   const searchInputRef = useRef(null);
   const [userName, setUserName] = useState(() => loadStorage('mucify_username', 'Music Lover'));
@@ -210,13 +210,13 @@ export default function App() {
     return list;
   }, [latestData]);
 
-  // Filtered home tracks based on pill
+  // Filtered home tracks based on pill (100% full-length songs in All & Full Hi-Fi)
   const filteredDailyTracks = useMemo(() => {
-    if (homeFilter === 'New Release') return latestData.latestHits;
-    if (homeFilter === 'Trending') return latestData.chartTracks;
+    if (homeFilter === 'New Release') return fullOnly ? latestData.fullTracks : latestData.latestHits;
+    if (homeFilter === 'Trending') return fullOnly ? latestData.fullTracks : latestData.chartTracks;
     if (homeFilter === 'Full Hi-Fi') return latestData.fullTracks;
-    return [...latestData.fullTracks.slice(0, 8), ...latestData.chartTracks.slice(0, 6)];
-  }, [homeFilter, latestData]);
+    return latestData.fullTracks.slice(0, 14);
+  }, [homeFilter, fullOnly, latestData]);
 
   // Persist Library
   useEffect(() => {
