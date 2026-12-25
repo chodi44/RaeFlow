@@ -857,19 +857,20 @@ body,
 
 /* Side Drawers */
 .drawer-panel {
-  position: absolute;
+  position: fixed;
   top: 0;
   right: 0;
   bottom: 0;
   width: 390px;
   max-width: 100%;
-  background: rgba(16, 14, 28, 0.92);
+  background: rgba(12, 13, 24, 0.96);
   backdrop-filter: blur(28px);
+  -webkit-backdrop-filter: blur(28px);
   border-left: 1px solid var(--glass-border);
-  z-index: 20;
+  z-index: 1001;
   display: flex;
   flex-direction: column;
-  padding: 22px;
+  padding: calc(20px + env(safe-area-inset-top, 0px)) 20px calc(24px + env(safe-area-inset-bottom, 0px));
   overflow-y: auto;
 }
 
@@ -894,9 +895,29 @@ body,
   writing-mode: vertical-lr;
   direction: rtl;
   height: 120px;
-  width: 18px;
-  accent-color: #a855f7;
+  width: 24px;
+  accent-color: #dcb4e8;
   cursor: pointer;
+  touch-action: none;
+}
+
+@media (max-width: 600px) {
+  .eq-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px 14px;
+  }
+
+  .eq-band {
+    align-items: stretch;
+    gap: 4px;
+  }
+
+  .eq-band input[type='range'] {
+    writing-mode: horizontal-tb;
+    direction: ltr;
+    width: 100%;
+    height: 32px;
+  }
 }
 
 .btn-primary {

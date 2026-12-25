@@ -1150,13 +1150,22 @@ export default function App() {
     }
   };
 
+  const ensureAudioEqReady = () => {
+    if (audioRef.current) {
+      hifiEngine.init(audioRef.current);
+      hifiEngine.resume();
+    }
+  };
+
   const handleToggleHiFi = () => {
+    ensureAudioEqReady();
     const next = !hifiEnabled;
     setHifiEnabled(next);
     hifiEngine.setHiFiMode(next);
   };
 
   const handleSelectPreset = (name) => {
+    ensureAudioEqReady();
     setActivePreset(name);
     const presetGains = EQ_PRESETS[name] || EQ_PRESETS.Flat;
     setEqGains([...presetGains]);
@@ -1164,6 +1173,7 @@ export default function App() {
   };
 
   const handleChangeBand = (idx, db) => {
+    ensureAudioEqReady();
     setActivePreset('Custom');
     const next = [...eqGains];
     next[idx] = db;

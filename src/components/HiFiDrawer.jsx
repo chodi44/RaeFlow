@@ -108,7 +108,8 @@ export default function HiFiDrawer({
             <option value="auto" style={{ background: '#12101e' }}>Auto (Network)</option>
             <option value="data_saver" style={{ background: '#12101e' }}>Data Saver (96k AAC)</option>
             <option value="high" style={{ background: '#12101e' }}>High (320k AAC)</option>
-            <option value="lossless" style={{ background: '#12101e' }}>Lossless / Hi-Res (Masters)</option>
+            <option value="lossless" style={{ background: '#12101e' }}>Lossless (16-bit / 44.1 kHz)</option>
+            <option value="hires" style={{ background: '#12101e' }}>Hi-Res Lossless (24-bit / 192 kHz)</option>
           </select>
         </div>
         <div>
