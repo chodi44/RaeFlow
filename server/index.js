@@ -743,9 +743,9 @@ app.get('/api/music/search', async (req, res) => {
 
   const [saavnRes, audiusRes, deezerRes, itunesRes] = await Promise.allSettled([
     fetchSaavn('search.getResults', { q, p: 1, n: 24 }),
-    fetchJson(`https://discoveryprovider.audius.co/v1/tracks/search?query=${encoded}&limit=16&app_name=Mucify`, 5000),
-    fullOnly ? Promise.resolve(null) : fetchJson(`https://api.deezer.com/search?q=${encoded}&limit=16`, 5000),
-    fullOnly ? Promise.resolve(null) : fetchJson(`https://itunes.apple.com/search?term=${encoded}&media=music&entity=song&limit=12`, 5000),
+    fetchJson(`https://discoveryprovider.audius.co/v1/tracks/search?query=${encoded}&limit=16&app_name=Mucify`, 5500),
+    fetchJson(`https://api.deezer.com/search?q=${encoded}&limit=16`, 5000),
+    fetchJson(`https://itunes.apple.com/search?term=${encoded}&media=music&entity=song&limit=12`, 5000),
   ]);
 
   const rawTracks = [];
@@ -755,11 +755,14 @@ app.get('/api/music/search', async (req, res) => {
   if (audiusRes.status === 'fulfilled' && Array.isArray(audiusRes.value?.data)) {
     rawTracks.push(...audiusRes.value.data.map(normalizeAudiusTrack).filter(Boolean));
   }
-  if (deezerRes.status === 'fulfilled' && Array.isArray(deezerRes.value?.data)) {
-    rawTracks.push(...deezerRes.value.data.map(normalizeDeezerTrack).filter(Boolean));
-  }
-  if (itunesRes.status === 'fulfilled' && Array.isArray(itunesRes.value?.results)) {
-    rawTracks.push(...itunesRes.value.results.map(normalizeItunesTrack).filter(Boolean));
+  // If fullOnly is set, keep full-length tracks first; only include 30s previews if full results are scarce (<6)
+  if (!fullOnly || rawTracks.length < 6) {
+    if (deezerRes.status === 'fulfilled' && Array.isArray(deezerRes.value?.data)) {
+      rawTracks.push(...deezerRes.value.data.map(normalizeDeezerTrack).filter(Boolean));
+    }
+    if (itunesRes.status === 'fulfilled' && Array.isArray(itunesRes.value?.results)) {
+      rawTracks.push(...itunesRes.value.results.map(normalizeItunesTrack).filter(Boolean));
+    }
   }
 
   const tracks = deduplicateTracks(rawTracks).sort(
