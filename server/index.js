@@ -761,14 +761,12 @@ app.get('/api/music/search', async (req, res) => {
   if (audiusRes.status === 'fulfilled' && Array.isArray(audiusRes.value?.data)) {
     rawTracks.push(...audiusRes.value.data.map(normalizeAudiusTrack).filter(Boolean));
   }
-  // If fullOnly is set, keep full-length tracks first; only include 30s previews if full results are scarce (<6)
-  if (!fullOnly || rawTracks.length < 6) {
-    if (deezerRes.status === 'fulfilled' && Array.isArray(deezerRes.value?.data)) {
-      rawTracks.push(...deezerRes.value.data.map(normalizeDeezerTrack).filter(Boolean));
-    }
-    if (itunesRes.status === 'fulfilled' && Array.isArray(itunesRes.value?.results)) {
-      rawTracks.push(...itunesRes.value.results.map(normalizeItunesTrack).filter(Boolean));
-    }
+  // Always merge Deezer & Apple Music so popular tracks missing from JioSaavn/Audius still appear
+  if (deezerRes.status === 'fulfilled' && Array.isArray(deezerRes.value?.data)) {
+    rawTracks.push(...deezerRes.value.data.map(normalizeDeezerTrack).filter(Boolean));
+  }
+  if (itunesRes.status === 'fulfilled' && Array.isArray(itunesRes.value?.results)) {
+    rawTracks.push(...itunesRes.value.results.map(normalizeItunesTrack).filter(Boolean));
   }
 
   const tracks = deduplicateTracks(rawTracks).sort(
