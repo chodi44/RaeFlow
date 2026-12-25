@@ -64,6 +64,7 @@ export default function LandingPage({
   onChangeAlbumShader,
   onLogin,
   onSignup,
+  onJoinGuestRoom,
   trendingTracks = [],
   onPlayTrendingTrack,
 }) {
@@ -166,21 +167,33 @@ export default function LandingPage({
               Hi-Res streaming, live 3D rooms, and visuals that move with every beat.
             </p>
 
-            <button
-              type="button"
-              className="btn-primary"
-              style={{
-                minHeight: 48,
-                padding: '13px 28px',
-                fontSize: 15,
-                background: 'linear-gradient(135deg, #dcb4e8 0%, #93c5fd 100%)',
-                color: '#06070f',
-                fontWeight: 700,
-              }}
-              onClick={onSignup}
-            >
-              Sign up free
-            </button>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                className="btn-primary"
+                style={{
+                  minHeight: 48,
+                  padding: '13px 28px',
+                  fontSize: 15,
+                  background: 'linear-gradient(135deg, #dcb4e8 0%, #93c5fd 100%)',
+                  color: '#06070f',
+                  fontWeight: 700,
+                }}
+                onClick={onSignup}
+              >
+                Sign up free
+              </button>
+              {onJoinGuestRoom && (
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  style={{ minHeight: 48, padding: '12px 20px', fontSize: 14.5 }}
+                  onClick={onJoinGuestRoom}
+                >
+                  <Radio size={16} /> Join Room as Guest
+                </button>
+              )}
+            </div>
           </motion.div>
 
           {/* Peeking Albums */}

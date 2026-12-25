@@ -16,6 +16,8 @@ import {
   Sparkles,
   Maximize2,
   Minimize2,
+  QrCode,
+  X,
 } from 'lucide-react';
 import ConcertStage3D from './ConcertStage3D';
 
@@ -57,17 +59,22 @@ export default function LiveRooms({
   userName,
   currentTrack,
   onSyncRoomTrack,
+  onSyncRoomPlayback,
   audioBandsRef,
+  initialRoomCode = '',
 }) {
   const [rooms, setRooms] = useState([]);
   const [activeRoom, setActiveRoom] = useState(null);
   const [roomName, setRoomName] = useState('');
-  const [joinCode, setJoinCode] = useState('');
+  const [joinCode, setJoinCode] = useState(() => initialRoomCode || '');
+  const [guestName, setGuestName] = useState(() => userName || 'Guest');
   const [avatar, setAvatar] = useState('🎧');
   const [isPrivate, setIsPrivate] = useState(false);
   const [roomType, setRoomType] = useState('friends');
   const [world, setWorld] = useState('garden');
   const [fullscreen3D, setFullscreen3D] = useState(false);
+  const [showQrModal, setShowQrModal] = useState(false);
+  const [syncQuality, setSyncQuality] = useState('Excellent');
   const [tab, setTab] = useState('chat'); // 'chat' | 'requests' | 'guests'
   const [chatText, setChatText] = useState('');
   const [reqQuery, setReqQuery] = useState('');
@@ -75,6 +82,7 @@ export default function LiveRooms({
   const [error, setError] = useState('');
   const [copiedCode, setCopiedCode] = useState(false);
   const lastSyncedStartRef = useRef(0);
+  const lastSyncedPlayingRef = useRef(null);
 
   const fetchLobby = async () => {
     try {
@@ -95,6 +103,7 @@ export default function LiveRooms({
   useEffect(() => {
     if (!activeRoom?.id) return;
     const poll = async () => {
+      const t0 = performance.now();
       try {
         const res = await fetch(`/api/rooms/${activeRoom.id}?memberId=${encodeURIComponent(memberId)}`);
         if (res.status === 404) {
@@ -103,8 +112,9 @@ export default function LiveRooms({
           return;
         }
         const data = await res.json();
+        const rtt = performance.now() - t0;
+        setSyncQuality(rtt < 350 ? 'Excellent' : 'Good');
         if (data.room) {
-          // If kicked, exit room
           if (!data.room.members.some((m) => m.id === memberId)) {
             setActiveRoom(null);
             setError('You were removed from the room.');
@@ -112,17 +122,31 @@ export default function LiveRooms({
           }
           setActiveRoom(data.room);
           const pb = data.room.playback;
-          if (pb?.track && pb.isPlaying && pb.startedAt !== lastSyncedStartRef.current) {
-            lastSyncedStartRef.current = pb.startedAt;
-            const offset = Math.max(0, (pb.positionSec || 0) + (Date.now() - pb.startedAt) / 1000);
-            onSyncRoomTrack(pb.track, offset);
+          if (pb?.track) {
+            const stateChanged =
+              pb.startedAt !== lastSyncedStartRef.current ||
+              pb.isPlaying !== lastSyncedPlayingRef.current;
+            if (stateChanged) {
+              lastSyncedStartRef.current = pb.startedAt;
+              lastSyncedPlayingRef.current = pb.isPlaying;
+              const offset = pb.isPlaying
+                ? Math.max(0, (pb.positionSec || 0) + (Date.now() - pb.startedAt) / 1000)
+                : Math.max(0, pb.positionSec || 0);
+              if (onSyncRoomPlayback) {
+                onSyncRoomPlayback({ track: pb.track, isPlaying: pb.isPlaying, offsetSec: offset });
+              } else if (pb.isPlaying) {
+                onSyncRoomTrack?.(pb.track, offset);
+              }
+            }
           }
         }
-      } catch {}
+      } catch {
+        setSyncQuality('Reconnecting');
+      }
     };
     const id = setInterval(poll, 2000);
     return () => clearInterval(id);
-  }, [activeRoom?.id, memberId, onSyncRoomTrack]);
+  }, [activeRoom?.id, memberId, onSyncRoomTrack, onSyncRoomPlayback]);
 
   const sendAction = async (type, payload = {}) => {
     if (!activeRoom?.id) return;
@@ -438,6 +462,23 @@ export default function LiveRooms({
           >
             <Maximize2 size={14} /> Fullscreen 3D
           </button>
+          <button
+            className="btn-secondary"
+            style={{ padding: '7px 12px', fontSize: 12 }}
+            onClick={() => setShowQrModal(true)}
+            title="QR & Invite Link"
+          >
+            <QrCode size={14} /> Invite
+          </button>
+          <span
+            className="hifi-pill"
+            style={{
+              color: syncQuality === 'Excellent' ? '#6ee7b7' : syncQuality === 'Good' ? '#fcd34d' : '#fca5a5',
+              borderColor: 'rgba(255,255,255,0.18)',
+            }}
+          >
+            Sync: {syncQuality}
+          </span>
           {isAdmin && (
             <button
               className="btn-secondary"
@@ -719,6 +760,30 @@ export default function LiveRooms({
 
       {tab === 'requests' && (
         <div style={{ padding: 16, borderRadius: 18, background: 'var(--glass-bg)', border: '1px solid var(--glass-border)' }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>
+            <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
+              Queue Mode
+            </span>
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+              {[
+                { id: 'democratic', label: 'Voting' },
+                { id: 'host', label: 'Host' },
+                { id: 'round_robin', label: 'Round Robin' },
+                { id: 'ai_curated', label: 'AI Curated' },
+              ].map((qm) => (
+                <button
+                  key={qm.id}
+                  type="button"
+                  className={`filter-pill ${(activeRoom.queueMode || 'democratic') === qm.id ? 'active' : ''}`}
+                  style={{ padding: '5px 11px', fontSize: 11.5 }}
+                  disabled={!isAdmin}
+                  onClick={() => sendAction('set_queue_mode', { queueMode: qm.id })}
+                >
+                  {qm.label}
+                </button>
+              ))}
+            </div>
+          </div>
           <form onSubmit={handleSearchRequests} style={{ display: 'flex', gap: 8, marginBottom: 14 }}>
             <input
               value={reqQuery}
@@ -852,6 +917,44 @@ export default function LiveRooms({
               </div>
             );
           })}
+        </div>
+      )}
+
+      {showQrModal && (
+        <div className="bottom-sheet-backdrop" onClick={() => setShowQrModal(false)}>
+          <div className="bottom-sheet" onClick={(e) => e.stopPropagation()} style={{ textAlign: 'center' }}>
+            <div className="sheet-handle" />
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
+              <h4 style={{ margin: 0, fontSize: 16, fontWeight: 700 }}>Invite Friends to Room</h4>
+              <button type="button" className="icon-btn" onClick={() => setShowQrModal(false)}>
+                <X size={18} />
+              </button>
+            </div>
+            <div style={{ fontSize: 13, color: 'var(--text-muted)', marginBottom: 14 }}>
+              Room Code: <b style={{ color: '#dcb4e8', letterSpacing: '0.1em' }}>{activeRoom.code}</b>
+            </div>
+            <div style={{ display: 'inline-block', padding: 12, borderRadius: 16, background: '#fff', marginBottom: 14 }}>
+              <img
+                src={`https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=${encodeURIComponent(`${window.location.origin}/?room=${activeRoom.code}`)}`}
+                alt={`QR Code for room ${activeRoom.code}`}
+                style={{ width: 160, height: 160, display: 'block' }}
+              />
+            </div>
+            <div style={{ display: 'flex', gap: 8, justifyContent: 'center' }}>
+              <button
+                type="button"
+                className="btn-primary"
+                style={{ minHeight: 44 }}
+                onClick={() => {
+                  navigator.clipboard?.writeText(`${window.location.origin}/?room=${activeRoom.code}`);
+                  setCopiedCode(true);
+                  setTimeout(() => setCopiedCode(false), 1800);
+                }}
+              >
+                <Copy size={15} /> {copiedCode ? 'Copied Link!' : 'Copy Invite Link'}
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>

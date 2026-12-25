@@ -183,7 +183,14 @@ export default function App() {
     const cached = loadStorage('raeflow_device_auth', null);
     return cached?.user ? { user: cached.user } : null;
   });
-  const [authScreen, setAuthScreen] = useState('landing'); // 'landing' | 'login' | 'signup' | 'taste'
+  const initialRoomCode = useMemo(() => {
+    try {
+      return new URLSearchParams(window.location.search).get('room') || '';
+    } catch {
+      return '';
+    }
+  }, []);
+  const [authScreen, setAuthScreen] = useState(() => (initialRoomCode ? 'guest-room' : 'landing')); // 'landing' | 'login' | 'signup' | 'taste' | 'guest-room'
   const [pickedArtists, setPickedArtists] = useState([]);
   const [showLanding, setShowLanding] = useState(() => !loadStorage('raeflow_device_auth', null));
   const [activeAlbumShader, setActiveAlbumShader] = useState(0);
@@ -1745,6 +1752,51 @@ export default function App() {
       );
     }
 
+    if (authScreen === 'guest-room' && !authSession?.user) {
+      return (
+        <div className="app-shell" style={{ display: 'block', padding: 0, overflowY: 'auto' }}>
+          <TideBackground scene={resolvedScene} imageUrl={resolvedPhotoBg} bassRef={audioBandsRef} dim={0.32} />
+          <div style={{ position: 'relative', zIndex: 5, maxWidth: 1100, margin: '0 auto', padding: '16px 16px 110px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16, gap: 10 }}>
+              <button type="button" className="btn-secondary" onClick={() => setAuthScreen('landing')}>
+                Back
+              </button>
+              <span style={{ fontWeight: 800, fontSize: 16 }}>Guest Listening Room</span>
+              <button type="button" className="btn-primary" onClick={() => setAuthScreen('signup')}>
+                Sign up free
+              </button>
+            </div>
+            <LiveRooms
+              memberId={deviceIdRef.current}
+              userName={userName}
+              currentTrack={currentTrack}
+              audioBandsRef={audioBandsRef}
+              initialRoomCode={initialRoomCode}
+              onSyncRoomTrack={(track, offsetSec) => {
+                resumeSeekRef.current = offsetSec || 0;
+                playTrackFromList(track, [track]);
+              }}
+              onSyncRoomPlayback={({ track, isPlaying: shouldPlay, offsetSec }) => {
+                if (track?.id !== currentTrack?.id) {
+                  resumeSeekRef.current = offsetSec || 0;
+                  playTrackFromList(track, [track]);
+                } else if (audioRef.current) {
+                  const drift = Math.abs((audioRef.current.currentTime || 0) - (offsetSec || 0));
+                  if (drift > 2.2) audioRef.current.currentTime = offsetSec || 0;
+                  if (shouldPlay && audioRef.current.paused) {
+                    userInitiatedPlayRef.current = true;
+                    audioRef.current.play().catch(() => {});
+                  } else if (!shouldPlay && !audioRef.current.paused) {
+                    audioRef.current.pause();
+                  }
+                }
+              }}
+            />
+          </div>
+        </div>
+      );
+    }
+
     if (!authSession?.user && authScreen !== 'landing') {
       const wasSignup = authScreen === 'signup';
       return (
@@ -1806,6 +1858,7 @@ export default function App() {
             }}
             onLogin={() => setAuthScreen('login')}
             onSignup={() => setAuthScreen('signup')}
+            onJoinGuestRoom={() => setAuthScreen('guest-room')}
           />
         </div>
       );
@@ -2347,9 +2400,25 @@ export default function App() {
                     userName={userName}
                     currentTrack={currentTrack}
                     audioBandsRef={audioBandsRef}
+                    initialRoomCode={initialRoomCode}
                     onSyncRoomTrack={(track, offsetSec) => {
                       resumeSeekRef.current = offsetSec || 0;
                       playTrackFromList(track, [track]);
+                    }}
+                    onSyncRoomPlayback={({ track, isPlaying: shouldPlay, offsetSec }) => {
+                      if (track?.id !== currentTrack?.id) {
+                        resumeSeekRef.current = offsetSec || 0;
+                        playTrackFromList(track, [track]);
+                      } else if (audioRef.current) {
+                        const drift = Math.abs((audioRef.current.currentTime || 0) - (offsetSec || 0));
+                        if (drift > 2.2) audioRef.current.currentTime = offsetSec || 0;
+                        if (shouldPlay && audioRef.current.paused) {
+                          userInitiatedPlayRef.current = true;
+                          audioRef.current.play().catch(() => {});
+                        } else if (!shouldPlay && !audioRef.current.paused) {
+                          audioRef.current.pause();
+                        }
+                      }
                     }}
                   />
                 )}

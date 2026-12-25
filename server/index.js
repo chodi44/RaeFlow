@@ -411,6 +411,8 @@ function serializeRoom(room) {
     world: room.world || 'concert',
     roomType: room.roomType || 'friends',
     mood: room.mood || 'Hyped',
+    queueMode: room.queueMode || 'democratic',
+    maxParticipants: room.maxParticipants || 50,
     playback: room.playback,
     members: Array.from(room.members.values()),
     messages: room.messages.slice(-50),
@@ -456,6 +458,8 @@ app.post('/api/rooms', (req, res) => {
     world: ['concert', 'garden', 'alley', 'lovers'].includes(world) ? world : 'concert',
     roomType: ['friends', 'lovers', 'party'].includes(roomType) ? roomType : 'friends',
     mood: String(mood || (roomType === 'lovers' ? 'Romantic' : 'Hyped')).slice(0, 24),
+    queueMode: 'democratic',
+    maxParticipants: 50,
     playback: null,
     members: new Map([
       [
@@ -501,6 +505,9 @@ app.post('/api/rooms/join', (req, res) => {
   if (!target) return res.status(404).json({ error: 'Room not found' });
 
   const existing = target.members.get(memberId);
+  if (!existing && target.members.size >= (target.maxParticipants || 50)) {
+    return res.status(409).json({ error: 'Room is full' });
+  }
   target.members.set(memberId, {
     id: memberId,
     name: String(memberName || existing?.name || 'Guest').slice(0, 24),
@@ -591,6 +598,17 @@ app.post('/api/rooms/:id/action', (req, res) => {
       } else {
         room.playback.startedAt = Date.now();
         room.playback.isPlaying = true;
+      }
+      break;
+    case 'seek_track':
+      if (!isMusician || !room.playback) break;
+      room.playback.positionSec = Math.max(0, Number(payload?.positionSec) || 0);
+      room.playback.startedAt = Date.now();
+      break;
+    case 'set_queue_mode':
+      if (!isAdmin) return res.status(403).json({ error: 'Admin only' });
+      if (['host', 'democratic', 'round_robin', 'ai_curated'].includes(payload?.queueMode)) {
+        room.queueMode = payload.queueMode;
       }
       break;
     case 'set_dance':
