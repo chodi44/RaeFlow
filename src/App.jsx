@@ -2899,8 +2899,11 @@ export default function App() {
                         )}
                       </div>
                       {!installPrompt && (
-                        <div style={{ marginTop: 12, fontSize: 12, color: 'rgba(255,255,255,0.55)' }}>
-                          To install RaeFlow on your phone: open in Chrome (Android) → tap ⋮ → <b>Install app</b>, or Safari (iPhone) → Share → <b>Add to Home Screen</b>.
+                        <div style={{ marginTop: 12, fontSize: 12, color: 'rgba(255,255,255,0.65)', lineHeight: 1.55 }}>
+                          <b>Install RaeFlow App:</b><br />
+                          • <b>iOS (iPhone/iPad):</b> Safari → Share → <b>Add to Home Screen</b><br />
+                          • <b>Android:</b> Chrome ⋮ → <b>Install app</b><br />
+                          • <b>Windows / Linux / Mac:</b> Chrome or Edge → click the <b>Install</b> icon in the address bar (or Safari on Mac → File → <b>Add to Dock</b>)
                         </div>
                       )}
                     </div>
