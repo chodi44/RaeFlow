@@ -81,15 +81,18 @@ const cache = {
 
 const CACHE_TTL_MS = 60 * 1000;
 
-async function fetchJson(url, timeoutMs = 8000) {
+async function fetchJson(url, timeoutMs = 8000, extraHeaders = {}) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     const res = await fetch(url, {
       signal: controller.signal,
       headers: {
-        'User-Agent': 'Mucify-HiFi-App/1.0',
-        Accept: 'application/json',
+        'User-Agent':
+          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+        Accept: 'application/json, text/plain, */*',
+        'Accept-Language': 'en-IN,en-US;q=0.9,en;q=0.8',
+        ...extraHeaders,
       },
     });
     if (!res.ok) throw new Error(`HTTP ${res.status} for ${url}`);
@@ -134,7 +137,10 @@ async function fetchSaavn(endpoint, params = {}) {
   for (const [k, v] of Object.entries(params)) {
     url.searchParams.set(k, String(v));
   }
-  return fetchJson(url.toString(), 6000);
+  return fetchJson(url.toString(), 8000, {
+    Referer: 'https://www.jiosaavn.com/',
+    Origin: 'https://www.jiosaavn.com',
+  });
 }
 
 function normalizeSaavnSong(s, quality = 'high') {
