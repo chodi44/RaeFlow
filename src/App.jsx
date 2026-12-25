@@ -42,7 +42,7 @@ import LyricsDrawer from './components/LyricsDrawer';
 import MoodAssistant from './components/MoodAssistant';
 import QueuePanel from './components/QueuePanel';
 import FullPlayer from './components/FullPlayer';
-import AuthModal from './components/AuthModal';
+import AuthPage from './components/AuthPage';
 
 const GENRES = [
   'Pop',
@@ -113,7 +113,6 @@ export default function App() {
   const [masterTracks, setMasterTracks] = useState([]);
   const [installPrompt, setInstallPrompt] = useState(null);
   const [authSession, setAuthSession] = useState(null);
-  const [showAuthModal, setShowAuthModal] = useState(false);
   const [cloudSyncStatus, setCloudSyncStatus] = useState('');
   const [remotePlayback, setRemotePlayback] = useState(null);
   const cloudLoadedRef = useRef(false);
@@ -1317,6 +1316,25 @@ export default function App() {
             </div>
           ))}
         </div>
+        <div style={{ padding: '0 12px 12px' }}>
+          {authSession?.user ? (
+            <div style={{ fontSize: 11.5, color: '#6ee7b7', padding: '6px 8px', borderRadius: 10, background: 'rgba(52,211,153,0.1)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{userName}</span>
+              <button onClick={handleSignOut} style={{ background: 'none', border: 'none', color: '#f472b6', fontSize: 11, fontWeight: 700, cursor: 'pointer' }}>
+                Out
+              </button>
+            </div>
+          ) : (
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
+              <button className="btn-secondary" style={{ justifyContent: 'center', padding: '7px 8px', fontSize: 12 }} onClick={() => setView('login')}>
+                Log In
+              </button>
+              <button className="btn-primary" style={{ justifyContent: 'center', padding: '7px 8px', fontSize: 12 }} onClick={() => setView('signup')}>
+                Sign Up
+              </button>
+            </div>
+          )}
+        </div>
       </aside>
 
       {/* MAIN CONTENT */}
@@ -2009,9 +2027,14 @@ export default function App() {
                           </button>
                         </div>
                       ) : (
-                        <button className="btn-primary" onClick={() => setShowAuthModal(true)}>
-                          <User size={15} /> Sign In / Sign Up (Email OTP)
-                        </button>
+                        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+                          <button className="btn-secondary" onClick={() => setView('login')}>
+                            <User size={15} /> Log In (Email OTP)
+                          </button>
+                          <button className="btn-primary" onClick={() => setView('signup')}>
+                            <User size={15} /> Sign Up
+                          </button>
+                        </div>
                       )}
                     </div>
                     <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
@@ -2034,6 +2057,24 @@ export default function App() {
                     )}
                   </div>
                 </>
+              )}
+
+              {view === 'login' && (
+                <AuthPage
+                  mode="login"
+                  onSwitchMode={(m) => setView(m)}
+                  onBack={() => setView('home')}
+                  onAuthSuccess={loadCloudState}
+                />
+              )}
+
+              {view === 'signup' && (
+                <AuthPage
+                  mode="signup"
+                  onSwitchMode={(m) => setView(m)}
+                  onBack={() => setView('home')}
+                  onAuthSuccess={loadCloudState}
+                />
               )}
 
               {view === 'playlist' && activePlaylist && (
@@ -2242,16 +2283,28 @@ export default function App() {
                     <span style={{ fontSize: 11, color: '#f472b6' }}>Sign Out</span>
                   </button>
                 ) : (
-                  <button
-                    className="btn-primary"
-                    style={{ width: '100%', justifyContent: 'center' }}
-                    onClick={() => {
-                      setShowProfileModal(false);
-                      setShowAuthModal(true);
-                    }}
-                  >
-                    Sign In / Sign Up (Email OTP)
-                  </button>
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, width: '100%' }}>
+                    <button
+                      className="btn-secondary"
+                      style={{ justifyContent: 'center' }}
+                      onClick={() => {
+                        setShowProfileModal(false);
+                        setView('login');
+                      }}
+                    >
+                      Log In
+                    </button>
+                    <button
+                      className="btn-primary"
+                      style={{ justifyContent: 'center' }}
+                      onClick={() => {
+                        setShowProfileModal(false);
+                        setView('signup');
+                      }}
+                    >
+                      Sign Up
+                    </button>
+                  </div>
                 )}
               </div>
               <button className="btn-secondary" style={{ width: '100%', justifyContent: 'center' }} onClick={() => setShowProfileModal(false)}>
@@ -2591,11 +2644,6 @@ export default function App() {
         queueIndex={queueIndex}
         onSelectQueueIndex={(idx) => setQueueIndex(idx)}
         onRemoveFromQueue={(idx) => setQueue((prev) => prev.filter((_, i) => i !== idx))}
-      />
-      <AuthModal
-        open={showAuthModal}
-        onClose={() => setShowAuthModal(false)}
-        onAuthSuccess={loadCloudState}
       />
     </div>
   );
