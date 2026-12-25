@@ -9,6 +9,8 @@ export default function AuthPage({ mode, onSwitchMode, onBack, onAuthSuccess }) 
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [otp, setOtp] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [showNewPassword, setShowNewPassword] = useState(false);
   const [forgotMode, setForgotMode] = useState(false);
   const [otpSent, setOtpSent] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -51,16 +53,16 @@ export default function AuthPage({ mode, onSwitchMode, onBack, onAuthSuccess }) 
     try {
       const res = await authClient.emailOtp.sendVerificationOtp({
         email: email.trim(),
-        type: 'sign-in',
+        type: 'forget-password',
       });
       if (res?.error) {
-        setFormError(res.error.message || 'Could not send login code.');
+        setFormError(res.error.message || 'Could not send reset OTP.');
       } else {
         setOtpSent(true);
-        setInfo(`6-digit login code sent to ${email.trim()}.`);
+        setInfo(`6-digit reset OTP sent to ${email.trim()}. Enter the OTP and your new password below.`);
       }
     } catch (err) {
-      setFormError(err?.message || 'Failed to send login code.');
+      setFormError(err?.message || 'Failed to send reset OTP.');
     } finally {
       setLoading(false);
     }
@@ -69,23 +71,39 @@ export default function AuthPage({ mode, onSwitchMode, onBack, onAuthSuccess }) 
   const handleVerifyForgotOtp = async (e) => {
     e.preventDefault();
     clearErrors();
-    if (!otp.trim()) {
-      setFieldErrors({ otp: 'Enter the 6-digit code from your email.' });
+    const errs = {};
+    if (!otp.trim()) errs.otp = 'Enter the 6-digit OTP from your email.';
+    if (newPassword.length < 8) errs.newPassword = 'New password must be at least 8 characters.';
+    if (Object.keys(errs).length) {
+      setFieldErrors(errs);
       return;
     }
     setLoading(true);
     try {
-      const res = await authClient.signIn.emailOtp({
+      const res = await authClient.emailOtp.resetPassword({
         email: email.trim(),
         otp: otp.trim(),
+        password: newPassword,
       });
       if (res?.error) {
-        setFormError(res.error.message || 'Invalid or expired code.');
+        setFormError(res.error.message || 'Invalid or expired OTP.');
       } else {
-        await onAuthSuccess();
+        const loginRes = await authClient.signIn.email({
+          email: email.trim(),
+          password: newPassword,
+        });
+        if (loginRes?.error) {
+          setInfo('Password updated! Please log in with your new password.');
+          setForgotMode(false);
+          setOtpSent(false);
+          setOtp('');
+          setNewPassword('');
+        } else {
+          await onAuthSuccess();
+        }
       }
     } catch (err) {
-      setFormError(err?.message || 'Verification failed.');
+      setFormError(err?.message || 'Password reset failed.');
     } finally {
       setLoading(false);
     }
@@ -361,21 +379,58 @@ export default function AuthPage({ mode, onSwitchMode, onBack, onAuthSuccess }) 
             </div>
 
             {otpSent && (
-              <div>
-                <div style={{ position: 'relative' }}>
-                  <KeyRound size={16} color="#a9a6b8" style={{ position: 'absolute', left: 12, top: 14 }} />
-                  <input
-                    type="text"
-                    inputMode="numeric"
-                    value={otp}
-                    onChange={(e) => setOtp(e.target.value)}
-                    placeholder="6-digit code"
-                    style={inputStyle}
-                    disabled={loading}
-                  />
+              <>
+                <div>
+                  <div style={{ position: 'relative' }}>
+                    <KeyRound size={16} color="#a9a6b8" style={{ position: 'absolute', left: 12, top: 14 }} />
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      value={otp}
+                      onChange={(e) => setOtp(e.target.value)}
+                      placeholder="6-digit OTP"
+                      style={inputStyle}
+                      disabled={loading}
+                    />
+                  </div>
+                  {errText(fieldErrors.otp)}
                 </div>
-                {errText(fieldErrors.otp)}
-              </div>
+
+                <div>
+                  <div style={{ position: 'relative' }}>
+                    <Lock size={16} color="#a9a6b8" style={{ position: 'absolute', left: 12, top: 14 }} />
+                    <input
+                      type={showNewPassword ? 'text' : 'password'}
+                      value={newPassword}
+                      onChange={(e) => setNewPassword(e.target.value)}
+                      placeholder="New password (8+ characters)"
+                      style={inputStyle}
+                      disabled={loading}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowNewPassword((s) => !s)}
+                      aria-label={showNewPassword ? 'Hide password' : 'Show password'}
+                      style={{
+                        position: 'absolute',
+                        right: 8,
+                        top: 6,
+                        width: 32,
+                        height: 32,
+                        background: 'none',
+                        border: 'none',
+                        color: '#a9a6b8',
+                        cursor: 'pointer',
+                        display: 'grid',
+                        placeItems: 'center',
+                      }}
+                    >
+                      {showNewPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                    </button>
+                  </div>
+                  {errText(fieldErrors.newPassword)}
+                </div>
+              </>
             )}
 
             <button
@@ -389,8 +444,20 @@ export default function AuthPage({ mode, onSwitchMode, onBack, onAuthSuccess }) 
                 color: '#06070f',
               }}
             >
-              {loading ? 'Please wait...' : otpSent ? 'Verify & Log in' : 'Send login code'}
+              {loading ? 'Please wait...' : otpSent ? 'Reset password & Log in' : 'Send OTP'}
             </button>
+
+            {otpSent && (
+              <button
+                type="button"
+                className="btn-secondary"
+                disabled={loading}
+                style={{ minHeight: 44, justifyContent: 'center' }}
+                onClick={handleSendForgotOtp}
+              >
+                Resend OTP
+              </button>
+            )}
 
             <button
               type="button"
