@@ -194,6 +194,7 @@ export default function App() {
   const resumeSeekRef = useRef(0);
   const [remotePlayback, setRemotePlayback] = useState(null);
   const cloudLoadedRef = useRef(false);
+  const skipNextCloudSaveRef = useRef(false);
   const deviceIdRef = useRef(
     (() => {
       const existing = loadStorage('raeflow_device_id', null);
@@ -453,6 +454,10 @@ export default function App() {
   // Auto-save state to Neon Postgres when signed in (only AFTER cloud state loaded so we never overwrite!)
   useEffect(() => {
     if (!authSession?.user || !cloudLoadedRef.current) return;
+    if (skipNextCloudSaveRef.current) {
+      skipNextCloudSaveRef.current = false;
+      return;
+    }
     const timer = setTimeout(async () => {
       try {
         const active = await getActiveToken();
@@ -536,7 +541,7 @@ export default function App() {
     return () => clearTimeout(timer);
   }, [authSession?.user?.id, currentTrack?.id, isPlaying, Math.floor(currentTime / 10)]);
 
-  // Poll for playback from your other devices every 6 seconds when signed in
+  // Poll for account state & playback from your other devices every 6 seconds when signed in
   useEffect(() => {
     if (!authSession?.user) return;
     const id = setInterval(async () => {
@@ -548,30 +553,47 @@ export default function App() {
         });
         if (!res.ok) return;
         const { state } = await res.json();
-        const pb = state?.playback_state;
+        if (!state) return;
+
+        const pb = state.playback_state;
         if (pb?.currentTrack && pb.deviceId !== deviceIdRef.current) {
           setRemotePlayback(pb);
         }
-        if (state?.display_name && state.display_name !== userName) {
+        if (state.display_name && state.display_name !== userName) {
+          skipNextCloudSaveRef.current = true;
           setUserName(state.display_name);
         }
+        if (Array.isArray(state.liked_tracks) && JSON.stringify(state.liked_tracks.map((t) => t.id)) !== JSON.stringify(likedTracks.map((t) => t.id))) {
+          skipNextCloudSaveRef.current = true;
+          setLikedTracks(state.liked_tracks);
+        }
+        if (Array.isArray(state.playlists) && JSON.stringify(state.playlists) !== JSON.stringify(playlists)) {
+          skipNextCloudSaveRef.current = true;
+          setPlaylists(state.playlists);
+        }
+        if (Array.isArray(state.followed_artists) && JSON.stringify(state.followed_artists) !== JSON.stringify(followedArtists)) {
+          skipNextCloudSaveRef.current = true;
+          setFollowedArtists(state.followed_artists);
+        }
+        if (Array.isArray(state.recent_tracks) && JSON.stringify(state.recent_tracks.map((t) => t.id)) !== JSON.stringify(recentTracks.map((t) => t.id))) {
+          skipNextCloudSaveRef.current = true;
+          setRecentTracks(state.recent_tracks);
+        }
+        setCloudSyncStatus('Synced');
       } catch { }
     }, 6000);
     return () => clearInterval(id);
-  }, [authSession?.user?.id, getActiveToken, userName]);
+  }, [authSession?.user?.id, getActiveToken, userName, likedTracks, playlists, followedArtists, recentTracks]);
 
   const handleContinueRemotePlayback = () => {
     if (!remotePlayback?.currentTrack) return;
+    userInitiatedPlayRef.current = true;
+    resumeSeekRef.current = Number(remotePlayback.currentTime) || 0;
     const targetQueue = Array.isArray(remotePlayback.queue) && remotePlayback.queue.length
       ? remotePlayback.queue
       : [remotePlayback.currentTrack];
     setQueue(targetQueue);
     setQueueIndex(Math.max(0, remotePlayback.queueIndex || 0));
-    setTimeout(() => {
-      if (audioRef.current && remotePlayback.currentTime) {
-        audioRef.current.currentTime = remotePlayback.currentTime;
-      }
-    }, 450);
     setRemotePlayback(null);
   };
 
@@ -2885,18 +2907,67 @@ export default function App() {
                           </div>
                         )}
                       </div>
-                      <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+                      <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginBottom: 14 }}>
                         <button className="btn-secondary" onClick={() => setShowHiFiDrawer(true)}>
                           <Sliders size={15} /> Open Hi-Res Audio & EQ
                         </button>
                         <button className="btn-secondary" onClick={() => setAutoSync((v) => !v)}>
                           Auto-Sync: {autoSync ? 'ON' : 'OFF'}
                         </button>
+                        <button
+                          className="btn-secondary"
+                          onClick={() =>
+                            setSleepMinutesLeft((m) => (m === 0 ? 15 : m <= 15 ? 30 : m <= 30 ? 60 : 0))
+                          }
+                        >
+                          Sleep Timer: {sleepMinutesLeft ? `${sleepMinutesLeft}m` : 'Off'}
+                        </button>
+                        <button
+                          className="btn-secondary"
+                          onClick={() =>
+                            setPlaybackRate((r) => (r === 1 ? 1.25 : r === 1.25 ? 1.5 : r === 1.5 ? 0.75 : 1))
+                          }
+                        >
+                          Speed: {playbackRate}x
+                        </button>
+                        {authSession?.user && (
+                          <button className="btn-secondary" onClick={loadCloudState}>
+                            <RefreshCw size={14} /> Sync Account Now
+                          </button>
+                        )}
                         {installPrompt && (
                           <button className="btn-primary" onClick={handleInstallApp}>
                             <Download size={15} /> Install RaeFlow App
                           </button>
                         )}
+                      </div>
+
+                      {/* Connected Devices */}
+                      <div style={{ marginTop: 14, paddingTop: 14, borderTop: '1px solid rgba(255,255,255,0.1)' }}>
+                        <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: 10 }}>
+                          Devices on Your Account
+                        </div>
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                          <div className="sheet-item" style={{ cursor: 'default' }}>
+                            <span>This Device ({isMobileBrowser ? 'Mobile' : 'Desktop'})</span>
+                            <span style={{ fontSize: 12, color: '#6ee7b7' }}>
+                              {currentTrack ? `Playing: ${cleanTrackTitle(currentTrack.title, currentTrack.artist)}` : 'Active'}
+                            </span>
+                          </div>
+                          {remotePlayback?.currentTrack && (
+                            <div className="sheet-item">
+                              <div style={{ minWidth: 0 }}>
+                                <div style={{ fontSize: 13.5, fontWeight: 700 }}>{remotePlayback.deviceLabel || 'Other Device'}</div>
+                                <div style={{ fontSize: 11.5, color: 'var(--text-muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                  {cleanTrackTitle(remotePlayback.currentTrack.title, remotePlayback.currentTrack.artist)}
+                                </div>
+                              </div>
+                              <button type="button" className="btn-primary" style={{ minHeight: 36, padding: '6px 14px', fontSize: 12 }} onClick={handleContinueRemotePlayback}>
+                                Play Here
+                              </button>
+                            </div>
+                          )}
+                        </div>
                       </div>
                       {!installPrompt && (
                         <div style={{ marginTop: 12, fontSize: 12, color: 'rgba(255,255,255,0.65)', lineHeight: 1.55 }}>
