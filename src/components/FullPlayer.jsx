@@ -20,8 +20,11 @@ import {
   Download,
   ListOrdered,
   Trash2,
+  MoreHorizontal,
+  Music,
 } from 'lucide-react';
 import VisualizerCanvas from './VisualizerCanvas';
+import { TideBackground } from './TideBackground';
 
 function formatTime(sec) {
   if (!Number.isFinite(sec) || sec < 0) return '0:00';
@@ -68,10 +71,27 @@ export default function FullPlayer({
   queueIndex = -1,
   onSelectQueueIndex,
   onRemoveFromQueue,
+  scene = 'aurora',
+  imageUrl = '',
+  bassRef,
 }) {
   const [tab, setTab] = useState('song'); // 'song' | 'wave' | 'queue'
   const [devices, setDevices] = useState([]);
   const [selectedDevice, setSelectedDevice] = useState('default');
+  const [showMoreSheet, setShowMoreSheet] = useState(false);
+  const [artFailed, setArtFailed] = useState(false);
+
+  useEffect(() => {
+    setArtFailed(false);
+  }, [currentTrack?.id, currentTrack?.coverXl, currentTrack?.cover]);
+
+  const realFormatLabel = currentTrack?.isHiRes
+    ? currentTrack.qualityLabel || 'HI-RES FLAC'
+    : currentTrack?.isLossless
+      ? 'LOSSLESS'
+      : currentTrack?.isFullTrack
+        ? '320K AAC'
+        : '30s PREVIEW';
 
   useEffect(() => {
     if (!open || !navigator.mediaDevices?.enumerateDevices) return;
@@ -117,52 +137,48 @@ export default function FullPlayer({
             width: '100vw',
             height: '100dvh',
             zIndex: 999,
-            background: '#090812',
+            background: '#06070f',
             display: 'flex',
             flexDirection: 'column',
             alignItems: 'center',
             justifyContent: 'space-between',
-            padding: 'calc(14px + env(safe-area-inset-top, 0px)) 16px calc(20px + env(safe-area-inset-bottom, 0px))',
-            overflowY: 'auto',
-            overflowX: 'hidden',
+            padding: 'calc(12px + env(safe-area-inset-top, 0px)) 16px calc(16px + env(safe-area-inset-bottom, 0px))',
+            overflow: 'hidden',
             boxSizing: 'border-box',
           }}
         >
-          {/* Blurred Album Art Backdrop */}
-          <div
-            style={{
-              position: 'absolute',
-              inset: -40,
-              backgroundImage: `url(${currentTrack.coverXl || currentTrack.cover || fallbackCover})`,
-              backgroundSize: 'cover',
-              backgroundPosition: 'center',
-              filter: 'blur(65px) brightness(0.4) saturate(1.45)',
-              zIndex: 0,
-              pointerEvents: 'none',
-            }}
-          />
+          {/* Live WebGL Shader Background (Animated Song Photo / Mood Scene) */}
+          <TideBackground scene={scene} imageUrl={imageUrl} bassRef={bassRef} dim={0.3} />
 
-          {/* Top Bar */}
+          {/* Top Bar — uniform 40px height */}
           <div
             style={{
               position: 'relative',
               zIndex: 2,
               width: '100%',
-              maxWidth: 640,
+              maxWidth: 980,
               display: 'flex',
               justifyContent: 'space-between',
               alignItems: 'center',
+              gap: 8,
             }}
           >
-            <button className="glass-circle-btn" onClick={onClose} title="Minimize (Swipe down)">
-              <Minimize2 size={18} />
+            <button
+              className="glass-circle-btn"
+              style={{ width: 40, height: 40, flexShrink: 0 }}
+              onClick={onClose}
+              title="Minimize (Swipe down)"
+            >
+              <Minimize2 size={17} />
             </button>
 
             <div
               style={{
+                height: 40,
                 display: 'flex',
-                gap: 6,
-                padding: 4,
+                alignItems: 'center',
+                gap: 4,
+                padding: 3,
                 borderRadius: 999,
                 background: 'rgba(255,255,255,0.1)',
                 border: '1px solid rgba(255,255,255,0.16)',
@@ -170,310 +186,410 @@ export default function FullPlayer({
             >
               <button
                 className={`filter-pill ${tab === 'song' ? 'active' : ''}`}
-                style={{ padding: '5px 14px', fontSize: 12 }}
+                style={{ height: 32, padding: '0 12px', fontSize: 12, display: 'inline-flex', alignItems: 'center' }}
                 onClick={() => setTab('song')}
               >
                 Song
               </button>
               <button
                 className={`filter-pill ${tab === 'wave' ? 'active' : ''}`}
-                style={{ padding: '5px 14px', fontSize: 12 }}
+                style={{ height: 32, padding: '0 12px', fontSize: 12, display: 'inline-flex', alignItems: 'center' }}
                 onClick={() => setTab('wave')}
               >
                 Hi-Fi Wave
               </button>
               <button
                 className={`filter-pill ${tab === 'queue' ? 'active' : ''}`}
-                style={{ padding: '5px 14px', fontSize: 12 }}
+                style={{ height: 32, padding: '0 12px', fontSize: 12, display: 'inline-flex', alignItems: 'center' }}
                 onClick={() => setTab('queue')}
               >
                 Queue ({Math.max(0, queue.length - queueIndex - 1)})
               </button>
             </div>
 
-            <button className="glass-circle-btn" onClick={() => onOpenAddMenu(currentTrack)} title="Add to My List">
-              <ListPlus size={18} />
+            <button
+              className="glass-circle-btn"
+              style={{ width: 40, height: 40, flexShrink: 0 }}
+              onClick={() => onOpenAddMenu(currentTrack)}
+              title="Add to My List"
+            >
+              <ListPlus size={17} />
             </button>
           </div>
 
-          {/* Center Artwork / Visualizer */}
-          <div style={{ position: 'relative', zIndex: 2, textAlign: 'center', width: '100%', maxWidth: 460, margin: '12px 0' }}>
-            {tab === 'song' ? (
-              <motion.img
-                src={currentTrack.coverXl || currentTrack.cover || fallbackCover}
-                alt={currentTrack.title}
-                onError={(e) => { e.currentTarget.src = fallbackCover; }}
-                className={isPlaying ? 'float-art' : ''}
-                drag="x"
-                dragConstraints={{ left: 0, right: 0 }}
-                dragElastic={0.25}
-                onDragEnd={(_e, info) => {
-                  if (info.offset.x < -60) onNext();
-                  else if (info.offset.x > 60) onPrev();
-                }}
-                style={{
-                  width: 'min(260px, 66vw)',
-                  height: 'min(260px, 66vw)',
-                  borderRadius: 24,
-                  objectFit: 'cover',
-                  border: '1px solid rgba(255,255,255,0.24)',
-                  boxShadow: '0 24px 65px rgba(0,0,0,0.65)',
-                  marginBottom: 16,
-                  cursor: 'grab',
-                }}
-              />
-            ) : tab === 'wave' ? (
-              <div style={{ marginBottom: 18 }}>
-                <VisualizerCanvas isPlaying={isPlaying} height={190} />
-              </div>
-            ) : (
-              <div
-                style={{
-                  maxHeight: 240,
-                  overflowY: 'auto',
-                  textAlign: 'left',
-                  background: 'rgba(255,255,255,0.06)',
-                  border: '1px solid rgba(255,255,255,0.12)',
-                  borderRadius: 16,
-                  padding: 10,
-                  marginBottom: 14,
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: 6,
-                }}
-              >
-                {queue.slice(queueIndex + 1).length === 0 ? (
-                  <div style={{ fontSize: 13, color: 'rgba(255,255,255,0.6)', padding: 12, textAlign: 'center' }}>
-                    Queue is empty. Play any playlist or mix!
-                  </div>
+          {/* Main Responsive Layout: stacked on mobile (<900px), 2-col on desktop (>=900px) */}
+          <div className="fp-layout">
+            <div className="fp-left">
+              {tab === 'song' ? (
+                (currentTrack.coverXl || currentTrack.cover) && !artFailed ? (
+                  <motion.img
+                    key={currentTrack.id}
+                    src={currentTrack.coverXl || currentTrack.cover}
+                    alt={currentTrack.title}
+                    onError={() => setArtFailed(true)}
+                    className={`fp-art ${isPlaying ? 'float-art' : ''}`}
+                    drag="x"
+                    dragConstraints={{ left: 0, right: 0 }}
+                    dragElastic={0.25}
+                    onDragEnd={(_e, info) => {
+                      if (info.offset.x < -60) onNext();
+                      else if (info.offset.x > 60) onPrev();
+                    }}
+                    style={{
+                      borderRadius: 22,
+                      objectFit: 'cover',
+                      border: '1px solid rgba(255,255,255,0.24)',
+                      boxShadow: '0 22px 60px rgba(0,0,0,0.6)',
+                      cursor: 'grab',
+                    }}
+                  />
                 ) : (
-                  queue.slice(queueIndex + 1).map((t, offset) => {
-                    const realIdx = queueIndex + 1 + offset;
-                    return (
-                      <div
-                        key={`${t.id}-${realIdx}`}
-                        onClick={() => onSelectQueueIndex?.(realIdx)}
-                        style={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: 10,
-                          padding: '7px 8px',
-                          borderRadius: 10,
-                          background: 'rgba(255,255,255,0.05)',
-                          cursor: 'pointer',
-                        }}
-                      >
-                        <img
-                          src={t.cover || fallbackCover}
-                          alt={t.title}
-                          onError={(e) => { e.currentTarget.src = fallbackCover; }}
-                          style={{ width: 36, height: 36, borderRadius: 8, objectFit: 'cover' }}
-                        />
-                        <div style={{ minWidth: 0, flex: 1 }}>
-                          <div className="track-title" style={{ fontSize: 13 }}>{t.title}</div>
-                          <div className="track-artist" style={{ fontSize: 11 }}>{t.artist}</div>
-                        </div>
-                        <button
-                          className="icon-btn"
-                          style={{ padding: 4 }}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            onRemoveFromQueue?.(realIdx);
+                  <motion.div
+                    className={`fp-art ${isPlaying ? 'float-art' : ''}`}
+                    style={{
+                      borderRadius: 22,
+                      background: 'linear-gradient(135deg, rgba(220,180,232,0.32), rgba(56,189,248,0.26))',
+                      border: '1px solid rgba(255,255,255,0.22)',
+                      boxShadow: '0 22px 60px rgba(0,0,0,0.6)',
+                      display: 'grid',
+                      placeItems: 'center',
+                    }}
+                  >
+                    <Music size={64} color="#f5f3f8" />
+                  </motion.div>
+                )
+              ) : tab === 'wave' ? (
+                <div style={{ width: '100%' }}>
+                  <VisualizerCanvas isPlaying={isPlaying} height={190} />
+                </div>
+              ) : (
+                <div
+                  style={{
+                    width: '100%',
+                    maxHeight: 240,
+                    overflowY: 'auto',
+                    textAlign: 'left',
+                    background: 'rgba(255,255,255,0.06)',
+                    border: '1px solid rgba(255,255,255,0.12)',
+                    borderRadius: 16,
+                    padding: 10,
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 6,
+                  }}
+                >
+                  {queue.slice(queueIndex + 1).length === 0 ? (
+                    <div style={{ fontSize: 13, color: 'rgba(255,255,255,0.6)', padding: 12, textAlign: 'center' }}>
+                      Queue is empty. Play any playlist or mix!
+                    </div>
+                  ) : (
+                    queue.slice(queueIndex + 1).map((t, offset) => {
+                      const realIdx = queueIndex + 1 + offset;
+                      return (
+                        <div
+                          key={`${t.id}-${realIdx}`}
+                          onClick={() => onSelectQueueIndex?.(realIdx)}
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: 10,
+                            padding: '7px 8px',
+                            borderRadius: 10,
+                            background: 'rgba(255,255,255,0.05)',
+                            cursor: 'pointer',
                           }}
                         >
-                          <Trash2 size={14} />
-                        </button>
-                      </div>
-                    );
-                  })
-                )}
+                          <img
+                            src={t.cover || fallbackCover}
+                            alt={t.title}
+                            onError={(e) => { e.currentTarget.src = fallbackCover; }}
+                            style={{ width: 36, height: 36, borderRadius: 8, objectFit: 'cover' }}
+                          />
+                          <div style={{ minWidth: 0, flex: 1 }}>
+                            <div className="track-title" style={{ fontSize: 13 }}>{t.title}</div>
+                            <div className="track-artist" style={{ fontSize: 11 }}>{t.artist}</div>
+                          </div>
+                          <button
+                            className="icon-btn"
+                            style={{ padding: 4 }}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onRemoveFromQueue?.(realIdx);
+                            }}
+                          >
+                            <Trash2 size={14} />
+                          </button>
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+              )}
+            </div>
+
+            <div className="fp-right">
+              {/* Song Info: Title -> Artist (1 line) -> Real Stream Format Badge */}
+              <div style={{ width: '100%', textAlign: 'center', marginBottom: 12 }}>
+                <h2
+                  style={{
+                    margin: '0 0 3px',
+                    fontSize: 21,
+                    fontWeight: 800,
+                    letterSpacing: '-0.02em',
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                    whiteSpace: 'nowrap',
+                  }}
+                >
+                  {currentTrack.title}
+                </h2>
+                <div
+                  style={{
+                    color: 'rgba(255,255,255,0.72)',
+                    fontSize: 13.5,
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                    whiteSpace: 'nowrap',
+                    marginBottom: 8,
+                  }}
+                >
+                  {currentTrack.artist}
+                </div>
+                <span className="hifi-pill">{realFormatLabel}</span>
               </div>
-            )}
 
-            <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 8, marginBottom: 6 }}>
-              <button
-                className="hifi-pill"
-                style={{ cursor: 'pointer' }}
-                onClick={onToggleHiFi}
-                title="Toggle Hi-Fi DSP"
-              >
-                {hifiEnabled ? currentTrack.qualityLabel || 'HI-FI DSP ON' : 'STANDARD'}
-              </button>
-            </div>
+              {/* Seek Bar */}
+              <div className="progress-row" style={{ width: '100%', maxWidth: '100%', marginBottom: 12 }}>
+                <span>{formatTime(currentTime)}</span>
+                <input
+                  type="range"
+                  className="range-slider"
+                  min={0}
+                  max={duration || 100}
+                  value={currentTime}
+                  onChange={(e) => onSeek(parseFloat(e.target.value))}
+                />
+                <span>{formatTime(duration)}</span>
+              </div>
 
-            <h2
-              style={{
-                margin: '6px 0 4px',
-                fontSize: 22,
-                fontWeight: 800,
-                letterSpacing: '-0.02em',
-                overflow: 'hidden',
-                textOverflow: 'ellipsis',
-                whiteSpace: 'nowrap',
-              }}
-            >
-              {currentTrack.title}
-            </h2>
-            <div
-              style={{
-                color: 'rgba(255,255,255,0.72)',
-                fontSize: 14,
-                overflow: 'hidden',
-                textOverflow: 'ellipsis',
-                whiteSpace: 'nowrap',
-              }}
-            >
-              {currentTrack.artist}
-            </div>
-          </div>
+              {/* Transport Controls */}
+              <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 18, marginBottom: 14 }}>
+                <button className={`icon-btn ${shuffle ? 'active' : ''}`} onClick={onToggleShuffle} title="Shuffle">
+                  <Shuffle size={19} />
+                </button>
+                <button className="glass-circle-btn" onClick={onPrev} title="Previous">
+                  <SkipBack size={19} />
+                </button>
+                <motion.button
+                  whileTap={{ scale: 0.92 }}
+                  onClick={onTogglePlay}
+                  style={{
+                    width: 64,
+                    height: 64,
+                    borderRadius: '50%',
+                    border: '2px solid rgba(255,255,255,0.22)',
+                    background: '#dcb4e8',
+                    color: '#06070f',
+                    display: 'grid',
+                    placeItems: 'center',
+                    cursor: 'pointer',
+                    boxShadow: '0 0 34px rgba(220, 180, 232, 0.5)',
+                  }}
+                >
+                  {isPlaying ? <Pause size={25} fill="#06070f" /> : <Play size={25} fill="#06070f" />}
+                </motion.button>
+                <button className="glass-circle-btn" onClick={onNext} title="Next">
+                  <SkipForward size={19} />
+                </button>
+                <button
+                  className={`icon-btn ${repeatMode !== 'off' ? 'active' : ''}`}
+                  onClick={onCycleRepeat}
+                  title={`Repeat: ${repeatMode}`}
+                >
+                  <Repeat size={19} />
+                  {repeatMode === 'one' && <span style={{ fontSize: 10, marginLeft: 2, fontWeight: 800 }}>1</span>}
+                </button>
+              </div>
 
-          {/* Bottom Controls */}
-          <div style={{ position: 'relative', zIndex: 2, width: '100%', maxWidth: 480, minWidth: 0 }}>
-            <div className="progress-row" style={{ width: '100%', maxWidth: '100%', marginBottom: 14 }}>
-              <span>{formatTime(currentTime)}</span>
-              <input
-                type="range"
-                className="range-slider"
-                min={0}
-                max={duration || 100}
-                value={currentTime}
-                onChange={(e) => onSeek(parseFloat(e.target.value))}
-              />
-              <span>{formatTime(duration)}</span>
-            </div>
-
-            <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 18, marginBottom: 18 }}>
-              <button className={`icon-btn ${shuffle ? 'active' : ''}`} onClick={onToggleShuffle} title="Shuffle">
-                <Shuffle size={19} />
-              </button>
-              <button className="glass-circle-btn" onClick={onPrev} title="Previous">
-                <SkipBack size={19} />
-              </button>
-              <motion.button
-                whileTap={{ scale: 0.92 }}
-                onClick={onTogglePlay}
+              {/* Single 4-Button Action Row: Like, Lyrics, EQ, More */}
+              <div
                 style={{
-                  width: 68,
-                  height: 68,
-                  borderRadius: '50%',
-                  border: '4px solid rgba(255,255,255,0.22)',
-                  background: '#fff',
-                  color: '#090812',
+                  width: '100%',
                   display: 'grid',
-                  placeItems: 'center',
-                  cursor: 'pointer',
-                  boxShadow: '0 0 40px rgba(236, 72, 153, 0.55)',
+                  gridTemplateColumns: 'repeat(4, 1fr)',
+                  gap: 8,
                 }}
               >
-                {isPlaying ? <Pause size={26} fill="#090812" /> : <Play size={26} fill="#090812" />}
-              </motion.button>
-              <button className="glass-circle-btn" onClick={onNext} title="Next">
-                <SkipForward size={19} />
-              </button>
-              <button
-                className={`icon-btn ${repeatMode !== 'off' ? 'active' : ''}`}
-                onClick={onCycleRepeat}
-                title={`Repeat: ${repeatMode}`}
-              >
-                <Repeat size={19} />
-                {repeatMode === 'one' && <span style={{ fontSize: 10, marginLeft: 2, fontWeight: 800 }}>1</span>}
-              </button>
-            </div>
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  style={{ minHeight: 44, flexDirection: 'column', gap: 3, padding: '6px 4px', fontSize: 11, justifyContent: 'center' }}
+                  onClick={() => onToggleLike(currentTrack)}
+                >
+                  <Heart size={16} fill={isLiked ? '#dcb4e8' : 'none'} color={isLiked ? '#dcb4e8' : '#f5f3f8'} />
+                  <span>{isLiked ? 'Liked' : 'Like'}</span>
+                </button>
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  style={{ minHeight: 44, flexDirection: 'column', gap: 3, padding: '6px 4px', fontSize: 11, justifyContent: 'center' }}
+                  onClick={() => {
+                    onClose();
+                    onOpenLyrics();
+                  }}
+                >
+                  <Mic2 size={16} />
+                  <span>Lyrics</span>
+                </button>
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  style={{ minHeight: 44, flexDirection: 'column', gap: 3, padding: '6px 4px', fontSize: 11, justifyContent: 'center' }}
+                  onClick={() => {
+                    onClose();
+                    onOpenHiFi();
+                  }}
+                >
+                  <Sliders size={16} />
+                  <span>EQ</span>
+                </button>
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  style={{ minHeight: 44, flexDirection: 'column', gap: 3, padding: '6px 4px', fontSize: 11, justifyContent: 'center' }}
+                  onClick={() => setShowMoreSheet(true)}
+                >
+                  <MoreHorizontal size={16} />
+                  <span>More</span>
+                </button>
+              </div>
 
-            {/* Quick Action Bar: Like, Lyrics, EQ, Volume, Output Device */}
-            <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', alignItems: 'center', gap: 10 }}>
-              <button
-                className="btn-secondary"
-                style={{ padding: '7px 12px', fontSize: 12 }}
-                onClick={() => onToggleLike(currentTrack)}
-              >
-                <Heart size={14} fill={isLiked ? '#f472b6' : 'none'} color={isLiked ? '#f472b6' : '#fff'} />
-                {isLiked ? 'Liked' : 'Like'}
-              </button>
-              <button
-                className="btn-secondary"
-                style={{ padding: '7px 12px', fontSize: 12 }}
-                onClick={() => {
-                  onClose();
-                  onOpenLyrics();
-                }}
-              >
-                <Mic2 size={14} /> Lyrics
-              </button>
-              <button
-                className="btn-secondary"
-                style={{ padding: '7px 12px', fontSize: 12 }}
-                onClick={() => {
-                  onClose();
-                  onOpenHiFi();
-                }}
-              >
-                <Sliders size={14} /> Hi-Fi EQ
-              </button>
-              <button
-                className="btn-secondary"
-                style={{ padding: '7px 12px', fontSize: 12 }}
-                onClick={() => onDownload(currentTrack)}
-                title="Download for offline"
-              >
-                <Download size={14} color={isDownloaded ? '#34d399' : '#fff'} />
-                {isDownloaded ? 'Saved' : 'Download'}
-              </button>
-              <button
-                className="btn-secondary"
-                style={{ padding: '7px 12px', fontSize: 12 }}
-                onClick={onCycleSleepTimer}
-                title="Sleep Timer"
-              >
-                <Moon size={14} /> {sleepMinutesLeft ? `${sleepMinutesLeft}m` : 'Sleep'}
-              </button>
-              <button
-                className="btn-secondary"
-                style={{ padding: '7px 12px', fontSize: 12 }}
-                onClick={onCyclePlaybackRate}
-                title="Playback Speed"
-              >
-                <Gauge size={14} /> {playbackRate}x
-              </button>
-              <button className="icon-btn" onClick={onToggleMute} title="Mute">
-                {muted || volume === 0 ? <VolumeX size={16} /> : <Volume2 size={16} />}
-              </button>
-              <input
-                type="range"
-                className="range-slider"
-                style={{ maxWidth: 80 }}
-                min={0}
-                max={1}
-                step={0.01}
-                value={muted ? 0 : volume}
-                onChange={(e) => onVolumeChange(parseFloat(e.target.value))}
-              />
-              {devices.length > 0 && (
-                <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                  <Speaker size={14} color="rgba(255,255,255,0.6)" />
+              {/* Desktop (>=900px) Volume & Output Speaker under controls */}
+              <div className="fp-desktop-audio">
+                <button className="icon-btn" onClick={onToggleMute} title="Mute">
+                  {muted || volume === 0 ? <VolumeX size={16} /> : <Volume2 size={16} />}
+                </button>
+                <input
+                  type="range"
+                  className="range-slider"
+                  min={0}
+                  max={1}
+                  step={0.01}
+                  value={muted ? 0 : volume}
+                  onChange={(e) => onVolumeChange(parseFloat(e.target.value))}
+                />
+                <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, marginLeft: 8 }}>
+                  <Speaker size={15} color="rgba(255,255,255,0.65)" />
                   <select
                     value={selectedDevice}
                     onChange={(e) => handleDeviceChange(e.target.value)}
                     style={{
                       background: 'rgba(255,255,255,0.08)',
-                      color: '#fff',
+                      color: '#f5f3f8',
                       border: '1px solid rgba(255,255,255,0.14)',
                       borderRadius: 999,
-                      padding: '4px 10px',
-                      fontSize: 11.5,
-                      maxWidth: 130,
+                      padding: '6px 10px',
+                      fontSize: 12,
+                      maxWidth: 160,
                     }}
                   >
-                    {devices.map((d, i) => (
-                      <option key={d.deviceId || i} value={d.deviceId} style={{ background: '#12101e' }}>
-                        {d.label || `Speaker ${i + 1}`}
-                      </option>
-                    ))}
+                    {devices.length === 0 ? (
+                      <option value="default" style={{ background: '#12101e' }}>Default Speaker</option>
+                    ) : (
+                      devices.map((d, i) => (
+                        <option key={d.deviceId || i} value={d.deviceId} style={{ background: '#12101e' }}>
+                          {d.label || `Speaker ${i + 1}`}
+                        </option>
+                      ))
+                    )}
                   </select>
                 </div>
-              )}
+              </div>
             </div>
           </div>
+
+          {/* More Bottom Sheet: Download, Sleep timer, Speed, Volume, Output speaker */}
+          {showMoreSheet && (
+            <div className="bottom-sheet-backdrop" style={{ zIndex: 1005 }} onClick={() => setShowMoreSheet(false)}>
+              <div className="bottom-sheet" onClick={(e) => e.stopPropagation()}>
+                <div className="sheet-handle" />
+                <h4 style={{ margin: '0 0 14px', fontSize: 16, fontWeight: 700 }}>Playback Options</h4>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                  <button type="button" className="sheet-item" onClick={() => onDownload(currentTrack)}>
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 10 }}>
+                      <Download size={16} color={isDownloaded ? '#34d399' : '#f5f3f8'} />
+                      Download
+                    </span>
+                    <span style={{ fontSize: 12, color: isDownloaded ? '#34d399' : 'var(--text-muted)' }}>
+                      {isDownloaded ? 'Saved offline' : 'Save'}
+                    </span>
+                  </button>
+                  <button type="button" className="sheet-item" onClick={onCycleSleepTimer}>
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 10 }}>
+                      <Moon size={16} />
+                      Sleep timer
+                    </span>
+                    <span style={{ fontSize: 12, color: sleepMinutesLeft ? '#dcb4e8' : 'var(--text-muted)' }}>
+                      {sleepMinutesLeft ? `${sleepMinutesLeft} min` : 'Off'}
+                    </span>
+                  </button>
+                  <button type="button" className="sheet-item" onClick={onCyclePlaybackRate}>
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 10 }}>
+                      <Gauge size={16} />
+                      Speed
+                    </span>
+                    <span style={{ fontSize: 12, color: '#dcb4e8' }}>{playbackRate}x</span>
+                  </button>
+                  <div className="sheet-item" style={{ cursor: 'default' }}>
+                    <button className="icon-btn" style={{ padding: 0 }} onClick={onToggleMute} title="Mute">
+                      {muted || volume === 0 ? <VolumeX size={16} /> : <Volume2 size={16} />}
+                    </button>
+                    <input
+                      type="range"
+                      className="range-slider"
+                      min={0}
+                      max={1}
+                      step={0.01}
+                      value={muted ? 0 : volume}
+                      onChange={(e) => onVolumeChange(parseFloat(e.target.value))}
+                    />
+                    <span style={{ fontSize: 12, color: 'var(--text-muted)', minWidth: 34, textAlign: 'right' }}>
+                      {Math.round((muted ? 0 : volume) * 100)}%
+                    </span>
+                  </div>
+                  <div className="sheet-item" style={{ cursor: 'default' }}>
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 10 }}>
+                      <Speaker size={16} />
+                      Output speaker
+                    </span>
+                    <select
+                      value={selectedDevice}
+                      onChange={(e) => handleDeviceChange(e.target.value)}
+                      style={{
+                        background: 'rgba(255,255,255,0.08)',
+                        color: '#f5f3f8',
+                        border: '1px solid rgba(255,255,255,0.14)',
+                        borderRadius: 999,
+                        padding: '6px 10px',
+                        fontSize: 12,
+                        maxWidth: 160,
+                      }}
+                    >
+                      {devices.length === 0 ? (
+                        <option value="default" style={{ background: '#12101e' }}>Default Speaker</option>
+                      ) : (
+                        devices.map((d, i) => (
+                          <option key={d.deviceId || i} value={d.deviceId} style={{ background: '#12101e' }}>
+                            {d.label || `Speaker ${i + 1}`}
+                          </option>
+                        ))
+                      )}
+                    </select>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
         </motion.div>
       )}
     </AnimatePresence>

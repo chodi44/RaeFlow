@@ -28,7 +28,7 @@ export default function HiFiDrawer({
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
           <Sparkles size={18} color="#fbbf24" />
-          <h3 style={{ margin: 0, fontSize: 16, fontWeight: 700 }}>Hi-Fi Studio & Equalizer</h3>
+          <h3 style={{ margin: 0, fontSize: 16, fontWeight: 700 }}>Hi-Res Studio & Equalizer</h3>
         </div>
         <button className="icon-btn" onClick={onClose} title="Close">
           <X size={18} />
@@ -49,7 +49,7 @@ export default function HiFiDrawer({
       >
         <div>
           <div style={{ fontWeight: 700, fontSize: 13.5, color: hifiEnabled ? '#fbbf24' : '#e5e7eb' }}>
-            Hi-Fi Lossless DSP Engine
+            Hi-Res DSP Engine
           </div>
           <div style={{ fontSize: 11.5, color: '#9ca3af', marginTop: 2 }}>
             10-Band Parametric EQ + Dynamic Mastering

@@ -38,8 +38,13 @@ class HiFiAudioEngine {
     const AudioCtx = window.AudioContext || window.webkitAudioContext;
     if (!AudioCtx) return;
 
-    this.ctx = new AudioCtx();
-    this.source = this.ctx.createMediaElementSource(audioEl);
+    try {
+      this.ctx = new AudioCtx();
+      this.source = this.ctx.createMediaElementSource(audioEl);
+    } catch {
+      this.ctx = null;
+      return;
+    }
 
     this.filters = EQ_BANDS.map((band, idx) => {
       const filter = this.ctx.createBiquadFilter();

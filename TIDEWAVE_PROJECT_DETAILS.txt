@@ -1,0 +1,147 @@
+================================================================================
+TIDEWAVE — COMPLETE PROJECT, ARCHITECTURE, UI/UX & FEATURE SPECIFICATION
+================================================================================
+Paste this entire file into ChatGPT to review the project and suggest upgrades.
+
+--------------------------------------------------------------------------------
+1. PROJECT OVERVIEW
+--------------------------------------------------------------------------------
+App Name: Tidewave
+Tagline: "Music that changes the world around it"
+Type: Full-stack Web App & Installable PWA (Desktop + Mobile-First)
+GitHub Repo: https://github.com/chodi44/RaeFlow (local workspace has latest Tidewave + 3D Rooms updates)
+Live Hosting: Render.com (Node Web Service) + Neon Serverless Postgres (Singapore)
+
+--------------------------------------------------------------------------------
+2. TECH STACK & DEPENDENCIES (from package.json)
+--------------------------------------------------------------------------------
+Frontend:
+- React 19 (react, react-dom)
+- Vite 6 (@vitejs/plugin-react)
+- Framer Motion (framer-motion) — page transitions, swipe gestures, dancing avatars, floating reactions
+- Three.js (three) — real-time 3D Concert, Garden, Neon Alley, and Lover's Sky worlds
+- Lucide React (lucide-react) — UI icons
+- Neon Auth Client (@neon/auth) — Email OTP, Email/Password Sign-In & Sign-Up
+- Fonts: Sora (UI typography), JetBrains Mono (telemetry/timecodes)
+
+Backend:
+- Node.js + Express 4 (express, cors, dotenv)
+- Neon Serverless Postgres (@neondatabase/serverless)
+- JWT Verification (jose + JWKS + HMAC-SHA256 90-day device tokens)
+- node-forge (DES-ECB stream URL decryption for 320k AAC streams)
+
+Testing & Tooling:
+- Node built-in test runner (node --test tests/hifi.test.mjs)
+- Concurrently (runs Express on port 3001 + Vite on port 5173 in dev)
+
+--------------------------------------------------------------------------------
+3. FILE & FOLDER ARCHITECTURE
+--------------------------------------------------------------------------------
+index.html                         - HTML shell, Sora & JetBrains Mono fonts, PWA manifest, viewport-fit=cover
+public/manifest.json               - PWA manifest (standalone app installable on Android/iOS/Desktop)
+public/sw.js                       - Service Worker for PWA installability
+public/icon.svg                    - App vector icon
+
+server/index.js                    - Express API server + production static file serving (dist/)
+server/hifiMetadata.js             - Binary FLAC (STREAMINFO) & WAV (RIFF fmt) header parser + SHA-256
+
+src/main.jsx                       - React entry + ErrorBoundary + Service Worker registration
+src/index.css                      - Dark frosted-glass theme, #DCB4E8 lilac accent, Sora font, responsive & reduced-motion CSS
+src/App.jsx                        - Main app state, persistent <audio>, Web Audio analyzer loop, Cloud Sync, Auth Gate
+src/auth/authClient.js             - Neon Auth client setup
+
+src/audio/hifiEngine.js            - Web Audio API 10-band EQ, DynamicsCompressor, AnalyserNode, Signal Path evaluator
+src/audio/headerParser.js          - Browser-side binary FLAC/WAV/MP3/AAC header inspector for local files
+
+src/data/tidewaveAlbums.js         - 4 curated albums (Blue Current, Prism Flare, Pearl Drift, Violet Haze), 6 songs each
+
+src/components/TidewaveShaders.jsx - 4 procedural WebGL GLSL fragment shaders reactive to bass/mids/highs & pointer ripples
+src/components/LandingPage.jsx     - Full-screen hero + 4 full-screen scrolling album sections
+src/components/AuthPage.jsx        - Separate dedicated Log In (Email OTP + Password) and Sign Up pages
+src/components/LiveRooms.jsx       - Live Rooms lobby, Invite Codes, Chat, Song Requests/Voting, Admin/Musician controls
+src/components/ConcertStage3D.jsx  - Three.js 3D Concert, Moonlit Garden, Neon Alley & Lover's Sky worlds + 3D dancers
+src/components/MoodAssistant.jsx   - AI Music Assistant (8 moods, text/voice input, selectable AI DJ voice)
+src/components/FullPlayer.jsx      - Swipeable full-screen music player (Queue, Wave, Quality, Sleep Timer, Speed, Output)
+src/components/QueuePanel.jsx      - Desktop right-side Queue & Recommended For You panel
+src/components/HiFiDrawer.jsx      - 10-band EQ, Sound Presets, Signal Path readout, Network quality & Crossfade selector
+src/components/LyricsDrawer.jsx    - Live synced LRC & plain lyrics viewer
+
+tests/hifi.test.mjs                - Automated tests for 24-bit/192kHz FLAC, 24-bit/96kHz WAV, and MP3 lossy honesty
+
+--------------------------------------------------------------------------------
+4. VISUALS & UI/UX DESIGN SYSTEM
+--------------------------------------------------------------------------------
+- Color Palette: Deep space black/navy (#06070f), dark frosted-glass panels (rgba(12, 13, 24, 0.56) + backdrop-filter blur), white text, lilac accent (#DCB4E8).
+- Typography: Sora font throughout; JetBrains Mono for timestamps & technical badges.
+- Zero Small Thumbnails: Song rows and track cards use clean typographic glass layouts without thumbnail clutter.
+- 4 Custom WebGL Shaders (in TidewaveShaders.jsx):
+  1. Blue Current (shaderIndex 0): Deep blue liquid glass with slow folding FBM waves and soft highlights.
+  2. Prism Flare (shaderIndex 1): Curved light strands bursting from center with RGB chromatic edges on dark navy.
+  3. Pearl Drift (shaderIndex 2): Flowing silver marble with pastel holographic shine and dark veins.
+  4. Violet Haze (shaderIndex 3): Soft blobs of lilac (#DCB4E8), violet, and ink with animated film grain.
+- Music & Touch Reactivity:
+  - Bass swells shader geometry; Mids control flow speed; Highs add sparkles.
+  - Mouse/touch pointer movement creates fading water ripples across the shader.
+  - Smooth crossfade (u_blend) when scrolling between albums on the Landing Page or switching in Visualizer.
+- Accessibility: Keyboard :focus-visible outlines (#DCB4E8), prefers-reduced-motion support, mobile-first layout.
+
+--------------------------------------------------------------------------------
+5. AUTHENTICATION, PERSISTENT LOGIN & CLOUD DATABASE
+--------------------------------------------------------------------------------
+- Strict Auth Gate: Users must Log In or Sign Up before entering the Home/Player view.
+- Separate Login & Sign Up Pages (AuthPage.jsx):
+  - Log In: Supports 6-digit Email OTP (sent via Neon Auth SMTP) OR Email + Password.
+  - Sign Up: Display Name + Email + Password.
+- One-Time Device Login:
+  - On login, server issues a 90-day HMAC-SHA256 Device Token (POST /api/auth/device-token) saved in localStorage (raeflow_device_auth).
+  - Reopening the app skips the landing/login screen and goes straight to Home, resuming the last track & timestamp.
+- Cloud Sync (Neon Postgres table: raeflow_user_state):
+  - Unified by lowercase email so the same email has the same display name, playlists, liked songs, recently played, downloads, followed artists, listening insights, and taste languages across PC & phone.
+  - Spotify-Connect-style Cross-Device Playback Sync (PUT /api/user/playback) shows a "Play Here" banner when another device on the same email is playing.
+
+--------------------------------------------------------------------------------
+6. MUSIC STREAMING & HI-RES AUDIO ENGINE
+--------------------------------------------------------------------------------
+- Music Sources (Server-side aggregated & relevance-ranked):
+  - Full-length 320k/160k AAC streams (JioSaavn API)
+  - Full-length independent streams (Audius Discovery API)
+  - Optional 30s previews when "Full Songs Only" is toggled OFF (Deezer & Apple Music)
+  - Local lossless/lossy file import (FLAC, WAV, M4A, MP3) via binary header inspection
+  - Master Vault (/api/hifi/masters & /api/hifi/stream/:file) with HTTP 206 Range Requests & zero transcoding
+- Strict Audio Honesty:
+  - Lossy MP3/AAC streams are never falsely labeled Lossless or Hi-Res.
+  - HI-RES / LOSSLESS badges only appear when real binary FLAC/WAV headers confirm 16-bit/44.1kHz or 24-bit/96kHz–192kHz.
+  - Signal Path reports true source bit depth/sample rate vs actual OS/DAC AudioContext.sampleRate.
+- Player Features:
+  - Persistent root <audio> element (never unmounts between Landing, Home, and Visualizer).
+  - Play/Pause, Next/Prev, Shuffle, Repeat (Off/All/One), Seek, Volume/Mute, Sleep Timer, Playback Speed (0.75x–1.5x).
+  - 10-band Graphic EQ, Spectrum Visualizer, Synced Lyrics (LRCLIB), Offline File Download + Cache API.
+  - Mobile Background Playback: Bypasses AudioContext on mobile browsers so OS does not suspend audio when screen turns off; uses Media Session API for lock-screen controls.
+
+--------------------------------------------------------------------------------
+7. LIVE 3D ROOMS & MULTI-WORLD CONCERT EXPERIENCE
+--------------------------------------------------------------------------------
+- Real-time Rooms API (/api/rooms, /api/rooms/join, /api/rooms/:id, /api/rooms/:id/action).
+- Room Templates: Friends Room, Lover's Room (auto-private), Concert Party.
+- 6-character Invite Codes + Public Room Lobby + Presence Heartbeat (auto-prunes inactive users).
+- 4 Three.js 3D Worlds (ConcertStage3D.jsx):
+  1. Concert (DJ booth, 10 animated 3D EQ pillars, sweeping volumetric lasers)
+  2. Moonlit Garden (emerald ground, 3D trees, glowing moon, fireflies)
+  3. Neon Alley (3D city walls, glowing coral/cyan neon signs)
+  4. Lover's Sky (rose-lilac twilight, pulsing moon & halo, intimate close-up)
+- Full-Screen 3D Mode: Expands the 3D world to 100% of the screen with overlaid controls.
+- Stage Interactions:
+  - 3D full-body dancing avatars (Jump, Sway, Spin, Chill)
+  - Floating emoji reactions (🔥 💜 🎶 ✨ 💃 ❤️)
+  - Mood of Expression tags (Romantic 💕, Hyped 🔥, Chill 🌿, Emotional 💜, Dreamy ✨)
+  - Live Chat, Song Requests & Upvoting
+  - Admin controls: Lighting (Concert/Club/Calm), Switch 3D World, Assign Musician, Mute/Kick guests, End Room.
+
+--------------------------------------------------------------------------------
+8. QUESTIONS FOR CHATGPT (SUGGESTIONS REQUESTED)
+--------------------------------------------------------------------------------
+1. What UX or visual improvements would make Tidewave's 4 WebGL shaders and 3D Rooms feel even more cohesive and premium?
+2. How can we upgrade Live Rooms from 2-second HTTP polling to WebSockets (Socket.io) + tighter audio clock sync?
+3. What unique social, AI, or monetization/retention features should we prioritize next?
+4. Are there any performance optimizations for mobile devices running both WebGL shaders and Three.js?
+================================================================================

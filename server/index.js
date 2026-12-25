@@ -167,7 +167,7 @@ function normalizeSaavnSong(s, quality = 'high') {
     codec: 'AAC',
     sampleRate: 44100,
     bitDepth: null,
-    source: 'Mucify 320k',
+    source: 'RaeFlow',
     qualityLabel: quality === 'data_saver' ? '96k AAC • SAVER' : is320 ? '320k AAC • FULL' : '160k AAC • FULL',
     releaseDate: s.more_info?.release_date || s.year || '',
     explicit: s.explicit_content === '1',
@@ -368,6 +368,282 @@ app.put('/api/user/playback', async (req, res) => {
   } catch (err) {
     return res.status(500).json({ error: 'Failed to sync playback', message: err.message });
   }
+});
+
+// ==========================================
+// LIVE ROOMS, LIT STAGE, DANCING AVATARS, CHAT & VOTING
+// ==========================================
+const liveRooms = new Map();
+
+function makeRoomCode() {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let code = '';
+  for (let i = 0; i < 6; i++) code += chars[Math.floor(Math.random() * chars.length)];
+  return code;
+}
+
+function pruneRoom(room) {
+  const now = Date.now();
+  for (const [mid, m] of room.members.entries()) {
+    if (now - m.lastSeen > 25000) {
+      room.members.delete(mid);
+    }
+  }
+  room.reactions = room.reactions.filter((r) => now - r.ts < 5000);
+}
+
+function serializeRoom(room) {
+  pruneRoom(room);
+  return {
+    id: room.id,
+    code: room.code,
+    name: room.name,
+    isPrivate: room.isPrivate,
+    adminId: room.adminId,
+    musicianId: room.musicianId,
+    lighting: room.lighting,
+    world: room.world || 'concert',
+    roomType: room.roomType || 'friends',
+    mood: room.mood || 'Hyped',
+    playback: room.playback,
+    members: Array.from(room.members.values()),
+    messages: room.messages.slice(-50),
+    reactions: room.reactions,
+    requests: room.requests.map((r) => ({ ...r, votesCount: r.voters.length })),
+    mutedIds: Array.from(room.mutedIds),
+  };
+}
+
+app.get('/api/rooms', (_req, res) => {
+  const list = [];
+  for (const room of liveRooms.values()) {
+    pruneRoom(room);
+    if (!room.isPrivate) {
+      list.push({
+        id: room.id,
+        code: room.code,
+        name: room.name,
+        lighting: room.lighting,
+        world: room.world || 'concert',
+        roomType: room.roomType || 'friends',
+        memberCount: room.members.size,
+        currentTitle: room.playback?.track?.title || null,
+      });
+    }
+  }
+  res.json({ rooms: list });
+});
+
+app.post('/api/rooms', (req, res) => {
+  const { name, memberId, memberName, avatar, isPrivate, world, roomType, mood } = req.body || {};
+  if (!name || !memberId) return res.status(400).json({ error: 'Room name and memberId required' });
+  const id = `room-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+  const code = makeRoomCode();
+  const room = {
+    id,
+    code,
+    name: String(name).slice(0, 40),
+    isPrivate: Boolean(isPrivate),
+    adminId: memberId,
+    musicianId: memberId,
+    lighting: roomType === 'lovers' ? 'calm' : 'concert',
+    world: ['concert', 'garden', 'alley', 'lovers'].includes(world) ? world : 'concert',
+    roomType: ['friends', 'lovers', 'party'].includes(roomType) ? roomType : 'friends',
+    mood: String(mood || (roomType === 'lovers' ? 'Romantic' : 'Hyped')).slice(0, 24),
+    playback: null,
+    members: new Map([
+      [
+        memberId,
+        {
+          id: memberId,
+          name: String(memberName || 'Host').slice(0, 24),
+          avatar: avatar || '🎧',
+          dance: 'jump',
+          lastSeen: Date.now(),
+        },
+      ],
+    ]),
+    messages: [
+      {
+        id: `sys-${Date.now()}`,
+        sender: 'Stage',
+        text: `Room "${String(name).slice(0, 40)}" is live! Invite code: ${code}`,
+        ts: Date.now(),
+      },
+    ],
+    reactions: [],
+    requests: [],
+    mutedIds: new Set(),
+  };
+  liveRooms.set(id, room);
+  res.json({ room: serializeRoom(room) });
+});
+
+app.post('/api/rooms/join', (req, res) => {
+  const { roomId, code, memberId, memberName, avatar } = req.body || {};
+  if (!memberId) return res.status(400).json({ error: 'memberId required' });
+  let target = roomId ? liveRooms.get(roomId) : null;
+  if (!target && code) {
+    const cleanCode = String(code).trim().toUpperCase();
+    for (const r of liveRooms.values()) {
+      if (r.code === cleanCode) {
+        target = r;
+        break;
+      }
+    }
+  }
+  if (!target) return res.status(404).json({ error: 'Room not found' });
+
+  const existing = target.members.get(memberId);
+  target.members.set(memberId, {
+    id: memberId,
+    name: String(memberName || existing?.name || 'Guest').slice(0, 24),
+    avatar: avatar || existing?.avatar || '🕺',
+    dance: existing?.dance || 'sway',
+    lastSeen: Date.now(),
+  });
+  res.json({ room: serializeRoom(target) });
+});
+
+app.get('/api/rooms/:id', (req, res) => {
+  const room = liveRooms.get(req.params.id);
+  if (!room) return res.status(404).json({ error: 'Room ended' });
+  const memberId = String(req.query.memberId || '');
+  if (memberId && room.members.has(memberId)) {
+    room.members.get(memberId).lastSeen = Date.now();
+  }
+  res.json({ room: serializeRoom(room) });
+});
+
+app.post('/api/rooms/:id/action', (req, res) => {
+  const room = liveRooms.get(req.params.id);
+  if (!room) return res.status(404).json({ error: 'Room ended' });
+  const { type, memberId, payload } = req.body || {};
+  const isAdmin = memberId === room.adminId;
+  const isMusician = memberId === room.musicianId || isAdmin;
+
+  if (room.members.has(memberId)) {
+    room.members.get(memberId).lastSeen = Date.now();
+  }
+
+  switch (type) {
+    case 'end_room':
+      if (!isAdmin) return res.status(403).json({ error: 'Admin only' });
+      liveRooms.delete(room.id);
+      return res.json({ ended: true });
+    case 'set_lighting':
+      if (!isAdmin) return res.status(403).json({ error: 'Admin only' });
+      if (['concert', 'club', 'calm'].includes(payload?.lighting)) {
+        room.lighting = payload.lighting;
+      }
+      break;
+    case 'set_world':
+      if (!isAdmin) return res.status(403).json({ error: 'Admin only' });
+      if (['concert', 'garden', 'alley', 'lovers'].includes(payload?.world)) {
+        room.world = payload.world;
+      }
+      break;
+    case 'set_mood':
+      if (payload?.mood) {
+        room.mood = String(payload.mood).slice(0, 24);
+      }
+      break;
+    case 'set_musician':
+      if (!isAdmin) return res.status(403).json({ error: 'Admin only' });
+      if (payload?.targetId) room.musicianId = payload.targetId;
+      break;
+    case 'mute_member':
+      if (!isAdmin) return res.status(403).json({ error: 'Admin only' });
+      if (payload?.targetId) {
+        if (room.mutedIds.has(payload.targetId)) room.mutedIds.delete(payload.targetId);
+        else room.mutedIds.add(payload.targetId);
+      }
+      break;
+    case 'kick_member':
+      if (!isAdmin) return res.status(403).json({ error: 'Admin only' });
+      if (payload?.targetId && payload.targetId !== room.adminId) {
+        room.members.delete(payload.targetId);
+      }
+      break;
+    case 'play_track':
+      if (!isMusician) return res.status(403).json({ error: 'Musician or Admin only' });
+      if (payload?.track) {
+        room.playback = {
+          track: payload.track,
+          isPlaying: true,
+          startedAt: Date.now(),
+          positionSec: payload.positionSec || 0,
+        };
+      }
+      break;
+    case 'toggle_play':
+      if (!isMusician || !room.playback) break;
+      if (room.playback.isPlaying) {
+        const elapsed = (Date.now() - room.playback.startedAt) / 1000;
+        room.playback.positionSec = (room.playback.positionSec || 0) + elapsed;
+        room.playback.isPlaying = false;
+      } else {
+        room.playback.startedAt = Date.now();
+        room.playback.isPlaying = true;
+      }
+      break;
+    case 'set_dance':
+      if (room.members.has(memberId) && ['jump', 'sway', 'spin', 'chill'].includes(payload?.dance)) {
+        room.members.get(memberId).dance = payload.dance;
+      }
+      break;
+    case 'chat':
+      if (room.mutedIds.has(memberId)) return res.status(403).json({ error: 'You are muted' });
+      if (payload?.text && String(payload.text).trim()) {
+        const sender = room.members.get(memberId)?.name || 'Guest';
+        room.messages.push({
+          id: `msg-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+          sender,
+          text: String(payload.text).trim().slice(0, 240),
+          ts: Date.now(),
+        });
+        if (room.messages.length > 80) room.messages = room.messages.slice(-80);
+      }
+      break;
+    case 'react':
+      if (payload?.emoji) {
+        room.reactions.push({
+          id: `rx-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+          emoji: String(payload.emoji).slice(0, 4),
+          x: 10 + Math.random() * 80,
+          ts: Date.now(),
+        });
+      }
+      break;
+    case 'request_song':
+      if (room.mutedIds.has(memberId)) return res.status(403).json({ error: 'You are muted' });
+      if (payload?.track && !room.requests.some((r) => r.track.id === payload.track.id)) {
+        room.requests.push({
+          id: `req-${Date.now()}`,
+          track: payload.track,
+          requestedBy: room.members.get(memberId)?.name || 'Guest',
+          voters: [memberId],
+        });
+      }
+      break;
+    case 'vote_request':
+      if (payload?.requestId) {
+        const reqItem = room.requests.find((r) => r.id === payload.requestId);
+        if (reqItem) {
+          if (reqItem.voters.includes(memberId)) {
+            reqItem.voters = reqItem.voters.filter((v) => v !== memberId);
+          } else {
+            reqItem.voters.push(memberId);
+          }
+          room.requests.sort((a, b) => b.voters.length - a.voters.length);
+        }
+      }
+      break;
+    default:
+      break;
+  }
+
+  res.json({ room: serializeRoom(room) });
 });
 
 // Auto-updating Latest & Trending Music
