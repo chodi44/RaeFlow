@@ -36,6 +36,7 @@ import {
   BarChart3,
   Download,
   Radio,
+  ListOrdered,
 } from 'lucide-react';
 import { hifiEngine, EQ_PRESETS } from './audio/hifiEngine';
 import { inspectLocalAudioFile } from './audio/headerParser';
