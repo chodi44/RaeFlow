@@ -10,6 +10,7 @@ export default function NativeDownloadsView({ compact = false, onOpenFullDownloa
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [iosNotice, setIosNotice] = useState('');
+  const [showIosWebAppGuide, setShowIosWebAppGuide] = useState(false);
   const [showAdmin, setShowAdmin] = useState(false);
   const [adminKey, setAdminKey] = useState('');
   const [adminMsg, setAdminMsg] = useState('');
@@ -216,7 +217,7 @@ export default function NativeDownloadsView({ compact = false, onOpenFullDownloa
             </div>
           )}
 
-          {iosDirectInstallSupported ? (
+          {iosDirectInstallSupported && (
             <>
               <button
                 type="button"
@@ -224,7 +225,7 @@ export default function NativeDownloadsView({ compact = false, onOpenFullDownloa
                 onClick={handleIosInstall}
                 style={{ minHeight: 48, justifyContent: 'center', fontSize: 14 }}
               >
-                <Smartphone size={16} /> Install on iPhone
+                <Smartphone size={16} /> Install Native iOS App
               </button>
               <div style={{ fontSize: 11.5, color: 'rgba(245,243,248,0.68)' }}>
                 {effectiveIosStatus === 'testflight'
@@ -234,23 +235,38 @@ export default function NativeDownloadsView({ compact = false, onOpenFullDownloa
                     : `Available in your region (${userTimeZone || 'EU'}) via Apple-Notarized Web Distribution (iOS 17.4+)`}
               </div>
             </>
-          ) : (
+          )}
+
+          <button
+            type="button"
+            className="btn-secondary"
+            onClick={() => setShowIosWebAppGuide((s) => !s)}
+            style={{ minHeight: 48, justifyContent: 'center', fontSize: 14 }}
+          >
+            <Smartphone size={16} /> Install Web App on iPhone & iPad
+          </button>
+          <div style={{ fontSize: 11.5, color: 'rgba(245,243,248,0.58)' }}>
+            Safari Home Screen Web App (runs full-screen like the classic RaeFlow web app)
+          </div>
+
+          {showIosWebAppGuide && (
             <div
               style={{
                 padding: '12px 14px',
                 borderRadius: 14,
-                background: 'rgba(245, 158, 11, 0.1)',
-                border: '1px solid rgba(245, 158, 11, 0.28)',
+                background: 'rgba(220, 180, 232, 0.1)',
+                border: '1px solid rgba(220, 180, 232, 0.28)',
                 fontSize: 12.5,
-                color: '#fde68a',
+                color: '#f5f3f8',
                 textAlign: 'left',
-                lineHeight: 1.5,
+                lineHeight: 1.55,
               }}
             >
-              <strong>iPhone & iPad (iOS) Availability{userTimeZone ? ` (${userTimeZone})` : ''}:</strong>{' '}
-              {effectiveIosStatus === 'web_distribution' && !isLikelyEuRegion
-                ? 'Apple Web Distribution is restricted to iPhones physically located in the European Union (iOS 17.4+). Your current region is outside the EU — use TestFlight or the App Store instead.'
-                : 'Direct website installation requires Apple Web Distribution eligibility (EU-registered Apple Developer Organization, 2+ yr good standing, 1M+ EU installs, and an Apple-notarized build). Use TestFlight, the App Store, or build ios/App in Xcode on Mac.'}
+              <strong style={{ color: '#DCB4E8' }}>Install Web App on iOS (Safari):</strong>
+              <ol style={{ margin: '6px 0 0', paddingLeft: 18 }}>
+                <li>Open <strong>raeflow.onrender.com</strong> in <strong>Safari</strong> on your iPhone or iPad.</li>
+                <li>Tap the <strong>Share</strong> icon (square with arrow) → tap <strong>Add to Home Screen</strong> → tap <strong>Add</strong>.</li>
+              </ol>
             </div>
           )}
         </div>
