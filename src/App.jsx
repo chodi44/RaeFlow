@@ -232,6 +232,16 @@ export default function App() {
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResults, setSearchResults] = useState([]);
   const [searchLoading, setSearchLoading] = useState(false);
+  const [deviceTracks, setDeviceTracks] = useState([]);
+  const [customPlugins, setCustomPlugins] = useState(() => loadStorage('raeflow_plugins', []));
+  const [pluginNameInput, setPluginNameInput] = useState('');
+  const [pluginUrlInput, setPluginUrlInput] = useState('');
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('raeflow_plugins', JSON.stringify(customPlugins));
+    } catch {}
+  }, [customPlugins]);
 
   // Personal Library ("My List" & Followed Artists)
   const [likedTracks, setLikedTracks] = useState(() => loadStorage('mucify_liked', []));
@@ -747,7 +757,39 @@ export default function App() {
           { signal: controller.signal }
         );
         const data = await res.json();
-        setSearchResults((data.tracks || []).filter((t) => t.isFullTrack !== false));
+        let merged = (data.tracks || []).filter((t) => t.isFullTrack !== false);
+        const enabledPlugins = customPlugins.filter((p) => p.enabled && p.url);
+        if (enabledPlugins.length) {
+          const pluginLists = await Promise.all(
+            enabledPlugins.map(async (pl) => {
+              try {
+                const targetUrl = pl.url.includes('{query}')
+                  ? pl.url.replace('{query}', encodeURIComponent(q))
+                  : `${pl.url}${pl.url.includes('?') ? '&' : '?'}q=${encodeURIComponent(q)}`;
+                const pr = await fetch(targetUrl, { signal: controller.signal });
+                const pd = await pr.json();
+                const arr = Array.isArray(pd) ? pd : pd.tracks || pd.results || pd.data || [];
+                return arr
+                  .filter((t) => t && (t.previewUrl || t.url || t.streamUrl))
+                  .map((t, i) => ({
+                    id: t.id || `pl-${pl.id}-${i}`,
+                    title: t.title || t.name || 'Untitled',
+                    artist: t.artist || pl.name || 'Plugin',
+                    album: t.album || pl.name || 'Custom Plugin',
+                    cover: t.cover || t.artwork || FALLBACK_COVER,
+                    coverXl: t.coverXl || t.cover || t.artwork || FALLBACK_COVER,
+                    previewUrl: t.previewUrl || t.url || t.streamUrl,
+                    isFullTrack: true,
+                    source: pl.name || 'Plugin',
+                  }));
+              } catch {
+                return [];
+              }
+            })
+          );
+          merged = [...merged, ...pluginLists.flat()];
+        }
+        setSearchResults(merged);
       } catch (err) {
         if (err.name !== 'AbortError') setSearchResults([]);
       } finally {
@@ -1237,6 +1279,7 @@ export default function App() {
         };
       })
     );
+    setDeviceTracks((prev) => [...imported, ...prev]);
     playTrackFromList(imported[0], imported);
     e.target.value = '';
   };
@@ -2709,7 +2752,25 @@ export default function App() {
                       <h3 className="section-title" style={{ fontSize: 17 }}>My Lists</h3>
                     </div>
                     <div className="track-list" style={{ marginBottom: 20 }}>
-                      {playlists.map((pl) => (
+                      {deviceTracks.length > 0 && (
+                      <div style={{ marginBottom: 22 }}>
+                        <div className="section-header" style={{ marginTop: 0 }}>
+                          <h3 className="section-title" style={{ fontSize: 17 }}>
+                            Device Files ({deviceTracks.length})
+                          </h3>
+                          <button
+                            className="btn-primary"
+                            style={{ padding: '6px 14px', fontSize: 12 }}
+                            onClick={() => playTrackFromList(deviceTracks[0], deviceTracks)}
+                          >
+                            <Play size={14} fill="#090812" /> Play All
+                          </button>
+                        </div>
+                        {renderTrackTable(deviceTracks)}
+                      </div>
+                    )}
+
+                    {playlists.map((pl) => (
                         <div
                           key={pl.id}
                           className="track-row"
@@ -3037,6 +3098,101 @@ export default function App() {
                             </div>
                           )}
                         </div>
+                      </div>
+
+                      {/* Custom Music Source Plugins (Spotube-Compatible) */}
+                      <div style={{ marginTop: 14, paddingTop: 14, borderTop: '1px solid rgba(255,255,255,0.1)' }}>
+                        <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: 8 }}>
+                          Music Source Plugins (Custom Catalogs)
+                        </div>
+                        <form
+                          onSubmit={(e) => {
+                            e.preventDefault();
+                            const url = pluginUrlInput.trim();
+                            if (!url) return;
+                            setCustomPlugins((prev) => [
+                              ...prev,
+                              {
+                                id: `plg-${Date.now()}`,
+                                name: pluginNameInput.trim() || 'Custom Source',
+                                url,
+                                enabled: true,
+                              },
+                            ]);
+                            setPluginNameInput('');
+                            setPluginUrlInput('');
+                          }}
+                          style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 10 }}
+                        >
+                          <input
+                            value={pluginNameInput}
+                            onChange={(e) => setPluginNameInput(e.target.value)}
+                            placeholder="Plugin name"
+                            style={{
+                              flex: '1 1 120px',
+                              minHeight: 40,
+                              background: 'rgba(255,255,255,0.08)',
+                              border: '1px solid rgba(255,255,255,0.14)',
+                              borderRadius: 10,
+                              padding: '0 10px',
+                              color: '#fff',
+                              fontSize: 12.5,
+                            }}
+                          />
+                          <input
+                            value={pluginUrlInput}
+                            onChange={(e) => setPluginUrlInput(e.target.value)}
+                            placeholder="https://api.example.com/search?q={query}"
+                            style={{
+                              flex: '2 1 200px',
+                              minHeight: 40,
+                              background: 'rgba(255,255,255,0.08)',
+                              border: '1px solid rgba(255,255,255,0.14)',
+                              borderRadius: 10,
+                              padding: '0 10px',
+                              color: '#fff',
+                              fontSize: 12.5,
+                            }}
+                          />
+                          <button type="submit" className="btn-primary" style={{ minHeight: 40, padding: '0 14px', fontSize: 12 }}>
+                            Add Plugin
+                          </button>
+                        </form>
+                        {customPlugins.length > 0 && (
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                            {customPlugins.map((pl) => (
+                              <div key={pl.id} className="sheet-item" style={{ cursor: 'default' }}>
+                                <div style={{ minWidth: 0 }}>
+                                  <div style={{ fontSize: 13, fontWeight: 700 }}>{pl.name}</div>
+                                  <div style={{ fontSize: 11, color: 'var(--text-muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                    {pl.url}
+                                  </div>
+                                </div>
+                                <div style={{ display: 'flex', gap: 6 }}>
+                                  <button
+                                    type="button"
+                                    className="btn-secondary"
+                                    style={{ padding: '4px 10px', fontSize: 11.5 }}
+                                    onClick={() =>
+                                      setCustomPlugins((prev) =>
+                                        prev.map((x) => (x.id === pl.id ? { ...x, enabled: !x.enabled } : x))
+                                      )
+                                    }
+                                  >
+                                    {pl.enabled ? 'ON' : 'OFF'}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="icon-btn"
+                                    onClick={() => setCustomPlugins((prev) => prev.filter((x) => x.id !== pl.id))}
+                                  >
+                                    <Trash2 size={14} color="#fca5a5" />
+                                  </button>
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        )}
                       </div>
                       {!installPrompt && (
                         <div style={{ marginTop: 12, fontSize: 12, color: 'rgba(255,255,255,0.65)', lineHeight: 1.55 }}>

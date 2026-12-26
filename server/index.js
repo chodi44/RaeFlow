@@ -753,7 +753,56 @@ function deduplicateTracks(tracks) {
   return out;
 }
 
-// Unified Search across JioSaavn (320k Full Tracks) + Audius (Full Tracks) + Deezer + iTunes
+async function fetchArchiveTracks(query, limit = 8) {
+  try {
+    const clean = String(query || '').replace(/[^\w\s]/g, ' ').trim();
+    if (!clean) return [];
+    const url = `https://archive.org/advancedsearch.php?q=mediatype:audio+AND+(${encodeURIComponent(clean)})&fl[]=identifier,title,creator&rows=${limit}&output=json`;
+    const data = await fetchJson(url, 4500);
+    const docs = Array.isArray(data?.response?.docs) ? data.response.docs : [];
+    return docs
+      .filter((d) => d.identifier && d.title)
+      .map((d) => ({
+        id: `ia-${d.identifier}`,
+        title: decodeHtml(Array.isArray(d.title) ? d.title[0] : d.title),
+        artist: decodeHtml(Array.isArray(d.creator) ? d.creator[0] : d.creator || 'Internet Archive'),
+        album: 'Internet Archive',
+        cover: `https://archive.org/services/img/${encodeURIComponent(d.identifier)}`,
+        coverXl: `https://archive.org/services/img/${encodeURIComponent(d.identifier)}`,
+        duration: 0,
+        previewUrl: `/api/music/archive-stream/${encodeURIComponent(d.identifier)}`,
+        isFullTrack: true,
+        isLossless: false,
+        isHiRes: false,
+        codec: 'MP3',
+        sampleRate: 44100,
+        bitDepth: null,
+        source: 'Archive',
+        qualityLabel: 'FULL AUDIO',
+      }));
+  } catch {
+    return [];
+  }
+}
+
+app.get('/api/music/archive-stream/:id', async (req, res) => {
+  const id = String(req.params.id || '').trim();
+  if (!id) return res.status(400).end();
+  try {
+    const meta = await fetchJson(`https://archive.org/metadata/${encodeURIComponent(id)}/files`, 5000);
+    const files = Array.isArray(meta?.result) ? meta.result : [];
+    const audioFile =
+      files.find((f) => /\.(mp3|m4a|ogg|flac|wav)$/i.test(f.name || '') && !/sample/i.test(f.name || '')) ||
+      files.find((f) => /\.(mp3|ogg|flac)$/i.test(f.name || ''));
+    if (!audioFile?.name) return res.status(404).end();
+    const directUrl = `https://archive.org/download/${encodeURIComponent(id)}/${encodeURIComponent(audioFile.name)}`;
+    return res.redirect(302, directUrl);
+  } catch {
+    return res.status(502).end();
+  }
+});
+
+// Unified Search across JioSaavn (320k Full Tracks) + Audius + Internet Archive (Full Tracks Only)
 app.get('/api/music/search', async (req, res) => {
   const q = String(req.query.q || '').trim();
   const fullOnly = req.query.fullOnly === '1';
@@ -763,10 +812,11 @@ app.get('/api/music/search', async (req, res) => {
   }
   const encoded = encodeURIComponent(q);
 
-  const [saavnRes, autoRes, audiusRes] = await Promise.allSettled([
+  const [saavnRes, autoRes, audiusRes, archiveRes] = await Promise.allSettled([
     fetchSaavn('search.getResults', { q, p: 1, n: 24 }),
     fetchSaavn('autocomplete.get', { cc: 'in', includeMetaTags: 1, query: q }),
     fetchJson(`https://discoveryprovider.audius.co/v1/tracks/search?query=${encoded}&limit=16&app_name=Mucify`, 5500),
+    fetchArchiveTracks(q, 6),
   ]);
 
   const rawTracks = [];
@@ -786,6 +836,9 @@ app.get('/api/music/search', async (req, res) => {
   }
   if (audiusRes.status === 'fulfilled' && Array.isArray(audiusRes.value?.data)) {
     rawTracks.push(...audiusRes.value.data.map(normalizeAudiusTrack).filter(Boolean));
+  }
+  if (archiveRes.status === 'fulfilled' && Array.isArray(archiveRes.value)) {
+    rawTracks.push(...archiveRes.value);
   }
 
   // Strictly full-length tracks only (no 30s half-song previews)
