@@ -42,10 +42,26 @@ export const PHOTO_BACKGROUNDS = [
   '/backgrounds/MuchaTseBle.jpg',
 ];
 
+const trackBgCache = new Map();
+let bgDeck = [];
+
+function nextFromDeck() {
+  if (bgDeck.length === 0) {
+    bgDeck = [...PHOTO_BACKGROUNDS];
+    for (let i = bgDeck.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [bgDeck[i], bgDeck[j]] = [bgDeck[j], bgDeck[i]];
+    }
+  }
+  return bgDeck.pop() || PHOTO_BACKGROUNDS[0] || '';
+}
+
 export function photoBgFor(track) {
-  if (!PHOTO_BACKGROUNDS.length || !track) return PHOTO_BACKGROUNDS[0] || '';
-  const key = [track.id || '', track.title || '', track.artist || ''].join('-');
-  let h = 0;
-  for (let i = 0; i < key.length; i++) h = (h * 31 + key.charCodeAt(i)) >>> 0;
-  return PHOTO_BACKGROUNDS[h % PHOTO_BACKGROUNDS.length];
+  if (!PHOTO_BACKGROUNDS.length) return '';
+  if (!track) return PHOTO_BACKGROUNDS[0] || '';
+  const key = track.id || [track.title || '', track.artist || ''].join('-');
+  if (trackBgCache.has(key)) return trackBgCache.get(key);
+  const chosen = nextFromDeck();
+  trackBgCache.set(key, chosen);
+  return chosen;
 }
