@@ -137,7 +137,9 @@ function decryptSaavnUrl(encryptedMediaUrl, quality = 'high') {
 }
 
 async function fetchSaavn(endpoint, params = {}) {
-  const proxyBase = String(process.env.SAAVN_PROXY_URL || '').trim();
+  const proxyBase = String(
+    process.env.SAAVN_PROXY_URL || (process.env.RENDER ? 'https://raeflow.vercel.app/api/saavn' : '')
+  ).trim();
   if (proxyBase) {
     try {
       const pUrl = new URL(proxyBase);
