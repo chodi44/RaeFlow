@@ -1468,7 +1468,7 @@ function loadReleasesState() {
     }
   } catch {}
   return {
-    latestVersion: '1.0.0',
+    latestVersion: '1.0.1',
     announcement: '',
     contentManifest: {
       version: '1.0.0',
@@ -1480,20 +1480,29 @@ function loadReleasesState() {
     contentManifestHistory: [],
     ios: {
       status: 'xcode_only',
-      latestVersion: '1.0.0',
+      latestVersion: '1.0.1',
       releaseNotes: 'Initial native iOS SwiftUI + AVAudioEngine release.',
       url: '',
       notes: 'Native iOS Xcode project (ios/App) is ready. Direct .ipa download alone cannot install on iOS; distribute via TestFlight, App Store, or an Apple-eligible marketplace.',
     },
     releases: [
       {
-        version: '1.0.0',
+        version: '1.0.1',
         platform: 'android',
-        fileName: 'raeflow-1.0.0.apk',
-        releaseNotes: 'Initial native Android release with full-screen player, 10-band EQ, 3D Live Rooms, Universal Search & continuous autoplay.',
+        fileName: 'raeflow-1.0.1.apk',
+        releaseNotes: '• Fixed in-app Google Sign-In return-to-app flow\n• Preserves playlists, favorites & login across updates\n• Improved Universal Search & continuous autoplay',
         downloadCount: 0,
         outdated: false,
         publishedAt: new Date().toISOString(),
+      },
+      {
+        version: '1.0.0',
+        platform: 'android',
+        fileName: 'raeflow-1.0.0.apk',
+        releaseNotes: 'Initial native Android release.',
+        downloadCount: 0,
+        outdated: true,
+        publishedAt: '2026-12-26T00:00:00.000Z',
       },
     ],
   };

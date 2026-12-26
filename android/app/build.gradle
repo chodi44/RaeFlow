@@ -13,8 +13,8 @@ android {
     defaultConfig {
         applicationId "app.musicuniverse.raeflow"
         minSdkVersion rootProject.ext.minSdkVersion
-        versionCode 1
-        versionName "1.0"
+        versionCode 2
+        versionName "1.0.1"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -24,6 +24,8 @@ android {
     }
     buildTypes {
         release {
+            // Keep the same signing certificate as 1.0.0 so existing users can update in-place without losing data
+            signingConfig signingConfigs.debug
             minifyEnabled true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
