@@ -971,16 +971,18 @@ export default function App() {
     }
   }, [repeatMode]);
 
+  const nativeMedia =
+    typeof window !== 'undefined' &&
+    window.Capacitor?.getPlatform?.() === 'android' &&
+    window.Capacitor?.Plugins?.NativeMediaPlayer
+      ? window.Capacitor.Plugins.NativeMediaPlayer
+      : null;
+
+  const usingNativeExoPlayer = Boolean(nativeMedia && currentTrack && !currentTrack.previewUrl?.startsWith('blob:'));
+
   useEffect(() => {
     const audio = audioRef.current;
     if (!audio || !currentTrack) return;
-
-    // On mobile, keep native <audio> pipeline unhooked from AudioContext so the OS
-    // does NOT suspend audio when the phone screen turns off!
-    if (!isMobileBrowser) {
-      hifiEngine.init(audio);
-      hifiEngine.resume();
-    }
 
     if (!currentTrack?.previewUrl) {
       setIsPlaying(false);
@@ -993,6 +995,36 @@ export default function App() {
             ? currentTrack.previewUrl
             : `/api/music/stream-proxy?url=${encodeURIComponent(currentTrack.previewUrl)}`
         );
+
+    // On Android APK, drive Media3 ExoPlayer + MediaSessionService as single source of truth
+    if (nativeMedia && !currentTrack.previewUrl.startsWith('blob:')) {
+      audio.pause();
+      const seekSec = resumeSeekRef.current || 0;
+      resumeSeekRef.current = 0;
+      nativeMedia
+        .playTrack({
+          url: srcUrl,
+          title: cleanTrackTitle(currentTrack.title, currentTrack.artist),
+          artist: currentTrack.artist || 'RaeFlow',
+          album: currentTrack.album || 'RaeFlow',
+          cover: resolveApiUrl(currentTrack.coverXl || currentTrack.cover || ''),
+          seekSec,
+          autoPlay: Boolean(userInitiatedPlayRef.current),
+        })
+        .then(() => {
+          if (userInitiatedPlayRef.current) setIsPlaying(true);
+        })
+        .catch(() => setIsPlaying(false));
+      return;
+    }
+
+    // On mobile web, keep native <audio> pipeline unhooked from AudioContext so the OS
+    // does NOT suspend audio when the phone screen turns off!
+    if (!isMobileBrowser) {
+      hifiEngine.init(audio);
+      hifiEngine.resume();
+    }
+
     if (audio.src !== new URL(srcUrl, window.location.href).href) {
       audio.src = srcUrl;
     }
@@ -1043,15 +1075,30 @@ export default function App() {
   }, [queueIndex, queue.length, currentTrack?.id, autoplayMode]);
 
   useEffect(() => {
-    if (audioRef.current) {
+    if (usingNativeExoPlayer) {
+      nativeMedia.setVolume({ volume: muted ? 0 : volume }).catch(() => {});
+    } else if (audioRef.current) {
       audioRef.current.volume = muted ? 0 : volume;
     }
-  }, [volume, muted]);
+  }, [volume, muted, usingNativeExoPlayer]);
 
   const togglePlay = async () => {
     const audio = audioRef.current;
-    if (!audio || !currentTrack) return;
+    if (!currentTrack) return;
     userInitiatedPlayRef.current = true;
+    if (usingNativeExoPlayer) {
+      if (isPlaying) {
+        await nativeMedia.pause().catch(() => {});
+        setIsPlaying(false);
+        broadcastRoomAction('pause', { positionSec: currentTime });
+      } else {
+        await nativeMedia.play().catch(() => {});
+        setIsPlaying(true);
+        broadcastRoomAction('play', { positionSec: currentTime });
+      }
+      return;
+    }
+    if (!audio) return;
     if (!isMobileBrowser) {
       hifiEngine.init(audio);
       await hifiEngine.resume();
@@ -1111,7 +1158,7 @@ export default function App() {
         const appendedIdx = queue.length;
         setQueue((prev) => [...prev, ...fresh]);
         const nextTrack = fresh[0];
-        if (audioRef.current && nextTrack?.previewUrl) {
+        if (!nativeMedia && audioRef.current && nextTrack?.previewUrl) {
           const nextUrl = nextTrack.previewUrl.startsWith('blob:')
             ? nextTrack.previewUrl
             : resolveApiUrl(
@@ -1132,7 +1179,7 @@ export default function App() {
       const nextTrack = queue[nextIdx];
       setPlaybackError('');
       // Start next track immediately on the same audio element so mobile lock-screen session never drops
-      if (audioRef.current && nextTrack?.previewUrl) {
+      if (!nativeMedia && audioRef.current && nextTrack?.previewUrl) {
         const nextUrl = nextTrack.previewUrl.startsWith('blob:')
           ? nextTrack.previewUrl
           : resolveApiUrl(
@@ -1153,9 +1200,45 @@ export default function App() {
     }
   }, [queue, queueIndex, shuffle, repeatMode, autoplayMode, currentTrack, duration, searchQuery, fetchRelatedTracks, broadcastRoomAction]);
 
+  const handleNextRef = useRef(handleNext);
+  handleNextRef.current = handleNext;
+  const handlePrevRef = useRef(null);
+
+  useEffect(() => {
+    if (!nativeMedia) return;
+    const handles = [];
+    const bind = async () => {
+      handles.push(
+        await nativeMedia.addListener('playbackState', (st) => {
+          if (typeof st?.isPlaying === 'boolean') setIsPlaying(st.isPlaying);
+          if (typeof st?.currentTime === 'number') setCurrentTime(st.currentTime);
+          if (typeof st?.duration === 'number' && st.duration > 0) setDuration(st.duration);
+        })
+      );
+      handles.push(await nativeMedia.addListener('trackEnded', () => handleNextRef.current?.(true)));
+      handles.push(await nativeMedia.addListener('remoteNext', () => handleNextRef.current?.(false)));
+      handles.push(await nativeMedia.addListener('remotePrev', () => handlePrevRef.current?.()));
+      handles.push(
+        await nativeMedia.addListener('playbackError', (err) => {
+          setIsPlaying(false);
+          setPlaybackError(err?.message || 'Song failed to load.');
+        })
+      );
+    };
+    bind();
+    return () => {
+      handles.forEach((h) => h?.remove?.());
+    };
+  }, [nativeMedia]);
+
   const handlePrev = () => {
     if (!queue.length) return;
     userInitiatedPlayRef.current = true;
+    if (usingNativeExoPlayer && currentTime > 3) {
+      nativeMedia.seekTo({ seconds: 0 }).catch(() => {});
+      setCurrentTime(0);
+      return;
+    }
     if (audioRef.current && audioRef.current.currentTime > 3) {
       audioRef.current.currentTime = 0;
       return;
@@ -1163,6 +1246,7 @@ export default function App() {
     if (queueIndex > 0) setQueueIndex(queueIndex - 1);
     else if (queue.length > 1 || repeatMode === 'all') setQueueIndex(queue.length - 1);
   };
+  handlePrevRef.current = handlePrev;
 
   // Media Session API: Lock-screen controls & background audio when phone screen is off
   useEffect(() => {

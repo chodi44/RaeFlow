@@ -29,7 +29,15 @@ export default function AuthPage({ mode, onSwitchMode, onBack, onAuthSuccess, on
     let finishListener;
     const setup = async () => {
       urlListener = await CapApp.addListener('appUrlOpen', async ({ url }) => {
-        if (!url || !url.startsWith('app.musicuniverse.raeflow://auth-callback')) return;
+        if (!url) return;
+        if (url.startsWith('app.musicuniverse.raeflow://auth-cancel')) {
+          nativeAuthPendingRef.current = false;
+          try { await Browser.close(); } catch {}
+          setLoading(false);
+          setFormError('Google sign-in was cancelled.');
+          return;
+        }
+        if (!url.startsWith('app.musicuniverse.raeflow://auth-callback')) return;
         nativeAuthPendingRef.current = false;
         try {
           await Browser.close();
@@ -88,6 +96,10 @@ export default function AuthPage({ mode, onSwitchMode, onBack, onAuthSuccess, on
 
   const handleGoogleSignIn = async () => {
     clearErrors();
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      setFormError('No internet connection. Please check your network and try again.');
+      return;
+    }
     setLoading(true);
     try {
       if (isNativeApp) {
@@ -350,8 +362,25 @@ export default function AuthPage({ mode, onSwitchMode, onBack, onAuthSuccess, on
         </p>
 
         {formError && (
-          <div style={{ padding: '10px 12px', borderRadius: 12, background: 'rgba(239,68,68,0.18)', color: '#fca5a5', fontSize: 12.5, marginBottom: 14 }}>
-            {formError}
+          <div style={{ padding: '10px 12px', borderRadius: 12, background: 'rgba(239,68,68,0.18)', color: '#fca5a5', fontSize: 12.5, marginBottom: 14, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+            <span>{formError}</span>
+            <button
+              type="button"
+              onClick={handleGoogleSignIn}
+              style={{
+                border: '1px solid rgba(248,113,113,0.45)',
+                background: 'rgba(255,255,255,0.08)',
+                color: '#fff',
+                borderRadius: 8,
+                padding: '4px 10px',
+                fontSize: 12,
+                fontWeight: 600,
+                cursor: 'pointer',
+                flexShrink: 0,
+              }}
+            >
+              Try Again
+            </button>
           </div>
         )}
         {info && (

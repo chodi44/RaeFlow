@@ -329,29 +329,43 @@ app.get('/api/auth/mobile-start', (req, res) => {
   res.setHeader('Content-Type', 'text/html; charset=utf-8');
   res.send(`<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Sign in with Google — RaeFlow</title></head>
 <body style="background:#06070f;color:#f5f3f8;font-family:system-ui,sans-serif;display:grid;place-items:center;min-height:100vh;text-align:center;padding:24px;">
-  <div>
+  <div style="max-width:340px;">
     <h2 style="margin:0 0 8px;">Connecting to Google...</h2>
-    <p id="msg" style="color:#a9a6b8;font-size:14px;">Opening Google Account Picker</p>
+    <p id="msg" style="color:#a9a6b8;font-size:14px;margin:0 0 18px;">Opening Google Account Picker</p>
+    <div id="actions" style="display:none;flex-direction:column;gap:10px;">
+      <button onclick="startAuth()" style="padding:12px 24px;border-radius:999px;border:none;background:linear-gradient(135deg,#dcb4e8,#93c5fd);color:#06070f;font-weight:700;font-size:14px;cursor:pointer;">Try Again</button>
+      <a href="app.musicuniverse.raeflow://auth-cancel" style="padding:11px 20px;border-radius:999px;border:1px solid rgba(255,255,255,0.2);color:#f5f3f8;text-decoration:none;font-size:13.5px;">Return to RaeFlow</a>
+    </div>
   </div>
   <script>
-    (async function(){
+    async function startAuth(){
+      var msg = document.getElementById('msg');
+      var actions = document.getElementById('actions');
+      actions.style.display = 'none';
+      msg.textContent = 'Opening Google Account Picker...';
       try {
-        const r = await fetch(${JSON.stringify(NEON_AUTH_BASE)} + '/sign-in/social', {
+        var controller = new AbortController();
+        var timer = setTimeout(function(){ controller.abort(); }, 10000);
+        var r = await fetch('/api/neon-auth/sign-in/social', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           credentials: 'include',
+          signal: controller.signal,
           body: JSON.stringify({ provider: 'google', callbackURL: ${JSON.stringify(callbackURL)} })
         });
-        const d = await r.json();
+        clearTimeout(timer);
+        var d = await r.json();
         if (d && d.url) {
           window.location.replace(d.url);
           return;
         }
-        document.getElementById('msg').textContent = (d && d.message) || 'Could not start Google sign-in.';
+        msg.textContent = (d && (d.message || d.error)) || 'Could not start Google sign-in.';
       } catch (e) {
-        document.getElementById('msg').textContent = 'Network error starting Google sign-in.';
+        msg.textContent = 'Connection timed out or failed. Check your internet and try again.';
       }
-    })();
+      actions.style.display = 'flex';
+    }
+    startAuth();
   </script>
 </body></html>`);
 });
@@ -1518,7 +1532,7 @@ function loadReleasesState() {
     }
   } catch {}
   return {
-    latestVersion: '1.0.4',
+    latestVersion: '1.0.5',
     announcement: '',
     contentManifest: {
       version: '1.0.0',
@@ -1530,20 +1544,29 @@ function loadReleasesState() {
     contentManifestHistory: [],
     ios: {
       status: 'xcode_only',
-      latestVersion: '1.0.4',
+      latestVersion: '1.0.5',
       releaseNotes: 'Initial native iOS SwiftUI + AVAudioEngine release.',
       url: '',
       notes: 'Native iOS Xcode project (ios/App) is ready. Direct .ipa download alone cannot install on iOS; distribute via TestFlight, App Store, or an Apple-eligible marketplace.',
     },
     releases: [
       {
-        version: '1.0.4',
+        version: '1.0.5',
         platform: 'android',
-        fileName: 'raeflow-1.0.4.apk',
-        releaseNotes: '• Added Android Credential Manager native Google Account Picker\n• Dark-themed Custom Tab fallback with automatic return\n• Preserves login, playlists, favorites & EQ in-place',
+        fileName: 'raeflow-1.0.5.apk',
+        releaseNotes: '• Real Media3 MediaSessionService & ExoPlayer Now Playing notification\n• Lock screen, Bluetooth & headphone controls + background playback\n• Fixed Google Sign-In CORS hang + Try Again recovery',
         downloadCount: 0,
         outdated: false,
         publishedAt: new Date().toISOString(),
+      },
+      {
+        version: '1.0.4',
+        platform: 'android',
+        fileName: 'raeflow-1.0.4.apk',
+        releaseNotes: 'Android Credential Manager Google Sign-In & Custom Tab fallback.',
+        downloadCount: 0,
+        outdated: true,
+        publishedAt: '2026-12-26T18:49:00.000Z',
       },
       {
         version: '1.0.3',
