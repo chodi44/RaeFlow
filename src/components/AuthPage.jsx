@@ -91,10 +91,44 @@ export default function AuthPage({ mode, onSwitchMode, onBack, onAuthSuccess, on
     setLoading(true);
     try {
       if (isNativeApp) {
+        const googleClientId = import.meta.env.VITE_GOOGLE_WEB_CLIENT_ID || '';
+        const nativePlugin = window.Capacitor?.Plugins?.NativeGoogleAuth;
+        if (googleClientId && nativePlugin?.signIn) {
+          try {
+            setInfo('Opening Google account picker...');
+            const nativeRes = await nativePlugin.signIn({ clientId: googleClientId });
+            if (nativeRes?.idToken) {
+              const verifyRes = await fetch('/api/auth/google-idtoken', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ idToken: nativeRes.idToken }),
+              });
+              const verifyData = await verifyRes.json();
+              if (!verifyRes.ok || !verifyData?.deviceToken) {
+                throw new Error(verifyData?.error || 'Google sign-in verification failed.');
+              }
+              localStorage.setItem(
+                'raeflow_device_auth',
+                JSON.stringify({ token: verifyData.deviceToken, user: verifyData.user })
+              );
+              await onAuthSuccess?.();
+              setLoading(false);
+              return;
+            }
+          } catch (nativeErr) {
+            if (String(nativeErr?.code || nativeErr?.message || '').toUpperCase().includes('CANCEL')) {
+              setFormError('Google sign-in was cancelled.');
+              setLoading(false);
+              return;
+            }
+            // Fall through to system-managed Chrome Custom Tab / SFSafariViewController OAuth
+          }
+        }
         nativeAuthPendingRef.current = true;
         setInfo('Opening Google account chooser...');
         await Browser.open({
           url: 'https://raeflow.onrender.com/api/auth/mobile-start',
+          toolbarColor: '#06070f',
           presentationStyle: 'popover',
         });
         return;

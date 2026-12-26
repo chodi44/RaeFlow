@@ -411,6 +411,26 @@ app.get('/api/health', (_req, res) => {
   res.json({ ok: true, service: 'raeflow-api', db: Boolean(sql), time: new Date().toISOString() });
 });
 
+// Native Android/iOS Google ID Token verification -> 90-day persistent device token
+app.post('/api/auth/google-idtoken', async (req, res) => {
+  const idToken = String(req.body?.idToken || '').trim();
+  if (!idToken) return res.status(400).json({ error: 'Missing Google ID token.' });
+  try {
+    const infoRes = await fetch(`https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(idToken)}`);
+    const info = await infoRes.json();
+    if (!infoRes.ok || !info?.sub || !info?.email) {
+      return res.status(401).json({ error: 'Invalid Google ID token.' });
+    }
+    const userId = `google-${info.sub}`;
+    const email = String(info.email).trim().toLowerCase();
+    const name = String(info.name || email.split('@')[0]).trim();
+    const deviceToken = signDeviceToken(userId, email);
+    return res.json({ deviceToken, user: { id: userId, email, name } });
+  } catch (err) {
+    return res.status(500).json({ error: err?.message || 'Google token verification failed.' });
+  }
+});
+
 // Exchange Neon Auth JWT for a 90-day persistent device token (survives mobile browser/app restarts)
 app.post('/api/auth/device-token', async (req, res) => {
   const authUser = await verifyAuthUser(req);
@@ -1498,7 +1518,7 @@ function loadReleasesState() {
     }
   } catch {}
   return {
-    latestVersion: '1.0.3',
+    latestVersion: '1.0.4',
     announcement: '',
     contentManifest: {
       version: '1.0.0',
@@ -1510,20 +1530,29 @@ function loadReleasesState() {
     contentManifestHistory: [],
     ios: {
       status: 'xcode_only',
-      latestVersion: '1.0.3',
+      latestVersion: '1.0.4',
       releaseNotes: 'Initial native iOS SwiftUI + AVAudioEngine release.',
       url: '',
       notes: 'Native iOS Xcode project (ios/App) is ready. Direct .ipa download alone cannot install on iOS; distribute via TestFlight, App Store, or an Apple-eligible marketplace.',
     },
     releases: [
       {
-        version: '1.0.3',
+        version: '1.0.4',
         platform: 'android',
-        fileName: 'raeflow-1.0.3.apk',
-        releaseNotes: '• Added native Android Back button navigation\n• Fixed in-APK email login/signup/OTP via trusted proxy\n• Added Continue as Guest on Login & Sign Up',
+        fileName: 'raeflow-1.0.4.apk',
+        releaseNotes: '• Added Android Credential Manager native Google Account Picker\n• Dark-themed Custom Tab fallback with automatic return\n• Preserves login, playlists, favorites & EQ in-place',
         downloadCount: 0,
         outdated: false,
         publishedAt: new Date().toISOString(),
+      },
+      {
+        version: '1.0.3',
+        platform: 'android',
+        fileName: 'raeflow-1.0.3.apk',
+        releaseNotes: 'Android Back button, native auth proxy & Continue as Guest.',
+        downloadCount: 0,
+        outdated: true,
+        publishedAt: '2026-12-26T18:38:00.000Z',
       },
       {
         version: '1.0.2',
