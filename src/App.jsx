@@ -747,7 +747,7 @@ export default function App() {
           { signal: controller.signal }
         );
         const data = await res.json();
-        setSearchResults(data.tracks || []);
+        setSearchResults((data.tracks || []).filter((t) => t.isFullTrack !== false));
       } catch (err) {
         if (err.name !== 'AbortError') setSearchResults([]);
       } finally {

@@ -678,21 +678,20 @@ app.get('/api/music/latest', async (req, res) => {
     return res.json({ ...cache.latest.data, cached: true });
   }
 
-  const [saavnRes, deezerRes, audiusRes, itunesRes] = await Promise.allSettled([
+  const [saavnTrendingRes, saavnNewRes, audiusRes] = await Promise.allSettled([
     fetchSaavn('search.getResults', { q: 'trending hits 2026', p: 1, n: 24 }),
-    fetchJson('https://api.deezer.com/chart/0/tracks?limit=24'),
+    fetchSaavn('search.getResults', { q: 'latest bollywood english hits', p: 1, n: 20 }),
     fetchJson('https://discoveryprovider.audius.co/v1/tracks/trending?limit=24&app_name=Mucify'),
-    fetchJson('https://itunes.apple.com/search?term=2026+hits&media=music&entity=song&limit=16'),
   ]);
 
-  const saavnTracks =
-    saavnRes.status === 'fulfilled' && Array.isArray(saavnRes.value?.results)
-      ? saavnRes.value.results.map(normalizeSaavnSong).filter(Boolean)
+  const saavnTrending =
+    saavnTrendingRes.status === 'fulfilled' && Array.isArray(saavnTrendingRes.value?.results)
+      ? saavnTrendingRes.value.results.map(normalizeSaavnSong).filter(Boolean)
       : [];
 
-  const chartTracks =
-    deezerRes.status === 'fulfilled' && Array.isArray(deezerRes.value?.data)
-      ? deezerRes.value.data.map(normalizeDeezerTrack).filter(Boolean)
+  const saavnNew =
+    saavnNewRes.status === 'fulfilled' && Array.isArray(saavnNewRes.value?.results)
+      ? saavnNewRes.value.results.map(normalizeSaavnSong).filter(Boolean)
       : [];
 
   const audiusTracks =
@@ -700,12 +699,11 @@ app.get('/api/music/latest', async (req, res) => {
       ? audiusRes.value.data.map(normalizeAudiusTrack).filter(Boolean)
       : [];
 
-  const fullTracks = [...saavnTracks, ...audiusTracks];
-
-  const latestHits =
-    itunesRes.status === 'fulfilled' && Array.isArray(itunesRes.value?.results)
-      ? itunesRes.value.results.map(normalizeItunesTrack).filter(Boolean)
-      : [];
+  const fullTracks = deduplicateTracks([...saavnTrending, ...saavnNew, ...audiusTracks]).filter(
+    (t) => t.isFullTrack !== false
+  );
+  const chartTracks = fullTracks.slice(0, 24);
+  const latestHits = fullTracks.slice(0, 20);
 
   const payload = {
     updatedAt: new Date().toISOString(),
@@ -713,10 +711,10 @@ app.get('/api/music/latest', async (req, res) => {
     fullTracks,
     latestHits,
     sources: {
-      saavn: saavnRes.status === 'fulfilled',
-      deezer: deezerRes.status === 'fulfilled',
+      saavn: saavnTrendingRes.status === 'fulfilled' || saavnNewRes.status === 'fulfilled',
+      deezer: false,
       audius: audiusRes.status === 'fulfilled',
-      itunes: itunesRes.status === 'fulfilled',
+      itunes: false,
     },
   };
 
@@ -765,50 +763,52 @@ app.get('/api/music/search', async (req, res) => {
   }
   const encoded = encodeURIComponent(q);
 
-  const [saavnRes, audiusRes, deezerRes, itunesRes] = await Promise.allSettled([
+  const [saavnRes, autoRes, audiusRes] = await Promise.allSettled([
     fetchSaavn('search.getResults', { q, p: 1, n: 24 }),
+    fetchSaavn('autocomplete.get', { cc: 'in', includeMetaTags: 1, query: q }),
     fetchJson(`https://discoveryprovider.audius.co/v1/tracks/search?query=${encoded}&limit=16&app_name=Mucify`, 5500),
-    fetchJson(`https://api.deezer.com/search?q=${encoded}&limit=16`, 5000),
-    fetchJson(`https://itunes.apple.com/search?term=${encoded}&media=music&entity=song&limit=12`, 5000),
   ]);
 
   const rawTracks = [];
   if (saavnRes.status === 'fulfilled' && Array.isArray(saavnRes.value?.results)) {
     rawTracks.push(...saavnRes.value.results.map((s) => normalizeSaavnSong(s, quality)).filter(Boolean));
   }
+  // Resolve top autocomplete song IDs (finds tracks like Morni - Darshan Raval that search.getResults misses)
+  if (autoRes.status === 'fulfilled' && Array.isArray(autoRes.value?.songs?.data) && autoRes.value.songs.data.length) {
+    const pids = autoRes.value.songs.data.map((s) => s.id).filter(Boolean).slice(0, 8);
+    if (pids.length) {
+      try {
+        const details = await fetchSaavn('song.getDetails', { pids: pids.join(',') });
+        const list = Array.isArray(details?.songs) ? details.songs : Object.values(details || {}).filter((v) => v && v.id);
+        rawTracks.push(...list.map((s) => normalizeSaavnSong(s, quality)).filter(Boolean));
+      } catch {}
+    }
+  }
   if (audiusRes.status === 'fulfilled' && Array.isArray(audiusRes.value?.data)) {
     rawTracks.push(...audiusRes.value.data.map(normalizeAudiusTrack).filter(Boolean));
   }
-  // Always merge Deezer & Apple Music so popular tracks missing from JioSaavn/Audius still appear
-  if (deezerRes.status === 'fulfilled' && Array.isArray(deezerRes.value?.data)) {
-    rawTracks.push(...deezerRes.value.data.map(normalizeDeezerTrack).filter(Boolean));
-  }
-  if (itunesRes.status === 'fulfilled' && Array.isArray(itunesRes.value?.results)) {
-    rawTracks.push(...itunesRes.value.results.map(normalizeItunesTrack).filter(Boolean));
-  }
 
-  const tracks = deduplicateTracks(rawTracks).sort(
+  // Strictly full-length tracks only (no 30s half-song previews)
+  const tracks = deduplicateTracks(rawTracks.filter((t) => t.isFullTrack !== false)).sort(
     (a, b) => scoreTrackRelevance(b, q) - scoreTrackRelevance(a, q)
   );
 
   res.json({ query: q, tracks });
 });
 
-// Browse by Genre / Mood (Full-length JioSaavn + Audius tracks first)
+// Browse by Genre / Mood (Full-length JioSaavn + Audius tracks only)
 app.get('/api/music/genre', async (req, res) => {
   const tag = String(req.query.tag || 'pop').trim().toLowerCase();
-  const fullOnly = req.query.fullOnly === '1';
-  const cacheKey = `${tag}:${fullOnly ? 'full' : 'all'}`;
+  const cacheKey = `${tag}:full`;
   const cached = cache.genres.get(cacheKey);
   if (cached && Date.now() - cached.ts < CACHE_TTL_MS * 5) {
     return res.json({ tag, tracks: cached.tracks, cached: true });
   }
 
   const encoded = encodeURIComponent(tag);
-  const [saavnRes, audiusRes, deezerRes] = await Promise.allSettled([
-    fetchSaavn('search.getResults', { q: tag, p: 1, n: 20 }),
+  const [saavnRes, audiusRes] = await Promise.allSettled([
+    fetchSaavn('search.getResults', { q: tag, p: 1, n: 24 }),
     fetchJson(`https://discoveryprovider.audius.co/v1/tracks/search?query=${encoded}&limit=16&app_name=Mucify`, 5000),
-    fullOnly ? Promise.resolve(null) : fetchJson(`https://api.deezer.com/search?q=${encoded}&limit=14`, 5000),
   ]);
 
   const tracks = [];
@@ -817,9 +817,6 @@ app.get('/api/music/genre', async (req, res) => {
   }
   if (audiusRes.status === 'fulfilled' && Array.isArray(audiusRes.value?.data)) {
     tracks.push(...audiusRes.value.data.map(normalizeAudiusTrack).filter(Boolean));
-  }
-  if (!fullOnly && deezerRes.status === 'fulfilled' && Array.isArray(deezerRes.value?.data)) {
-    tracks.push(...deezerRes.value.data.map(normalizeDeezerTrack).filter(Boolean));
   }
 
   cache.genres.set(cacheKey, { tracks, ts: Date.now() });
