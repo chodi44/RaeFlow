@@ -195,14 +195,14 @@ void main(){
   float imgAr = imgRes.x / max(imgRes.y, 1.0);
   vec2 scale = screenAr > imgAr ? vec2(1.0, imgAr / screenAr) : vec2(screenAr / imgAr, 1.0);
   vec2 p = (uv - 0.5) * scale;
-  float zoom = 1.05 + 0.03 * sin(t * 0.45) + bass * 0.055;
+  float zoom = 1.02 + 0.02 * sin(t * 0.45) + bass * 0.04;
   p /= zoom;
-  p.x += sin(p.y * 5.0 + t * 0.75) * (0.008 + bass * 0.014);
-  p.y += cos(p.x * 4.5 + t * 0.65) * (0.008 + bass * 0.014);
-  vec2 sampleUv = clamp(p + 0.5, 0.002, 0.998);
+  p.x += sin(p.y * 5.0 + t * 0.75) * (0.004 + bass * 0.01);
+  p.y += cos(p.x * 4.5 + t * 0.65) * (0.004 + bass * 0.01);
+  vec2 sampleUv = clamp(p + 0.5, 0.001, 0.999);
   vec3 col = texture2D(tex, sampleUv).rgb;
-  col *= 0.94 + bass * 0.14;
-  col += (hash(gl_FragCoord.xy + fract(t)) - 0.5) * 0.03;
+  col *= 0.98 + bass * 0.12;
+  col += (hash(gl_FragCoord.xy + fract(t)) - 0.5) * 0.012;
   gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
 }`;
 
@@ -261,7 +261,7 @@ function PhotoShaderLayer({ imageUrl, bassRef }) {
     let frame;
     const draw = (ms) => {
       if (readyRef.current) {
-        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        const dpr = Math.min(window.devicePixelRatio || 1, 3);
         const w = Math.max(1, Math.round(canvas.clientWidth * dpr));
         const h = Math.max(1, Math.round(canvas.clientHeight * dpr));
         if (canvas.width !== w || canvas.height !== h) {
@@ -323,7 +323,7 @@ export function TideBackground({ scene = 'violet', imageUrl = '', bassRef, dim =
     const still = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
     let frame;
     const draw = (ms) => {
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const dpr = Math.min(window.devicePixelRatio || 1, 3);
       const w = Math.max(1, Math.round(canvas.clientWidth * dpr));
       const h = Math.max(1, Math.round(canvas.clientHeight * dpr));
       if (canvas.width !== w || canvas.height !== h) {

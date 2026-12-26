@@ -833,7 +833,7 @@ app.get('/api/music/search', async (req, res) => {
   const encoded = encodeURIComponent(q);
 
   const [saavnRes, autoRes, audiusRes, archiveRes] = await Promise.allSettled([
-    fetchSaavn('search.getResults', { q, p: 1, n: 24 }),
+    fetchSaavn('search.getResults', { q, p: 1, n: 40 }),
     fetchSaavn('autocomplete.get', { cc: 'in', includeMetaTags: 1, query: q }),
     fetchJson(`https://discoveryprovider.audius.co/v1/tracks/search?query=${encoded}&limit=16&app_name=Mucify`, 5500),
     fetchArchiveTracks(q, 6),
