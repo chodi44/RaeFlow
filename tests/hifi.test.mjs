@@ -1,6 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { inspectAudioBuffer } from '../server/hifiMetadata.js';
+import {
+  EQ_BANDS,
+  EQ_PRESETS,
+  SPATIAL_MODES,
+  computeFrequencyResponseDb,
+  estimateCombinedBoostDb,
+} from '../src/audio/hifiEngine.js';
 
 function makeFlacHeader(sampleRate, channels, bitDepth) {
   const buf = Buffer.alloc(42);
@@ -66,4 +73,33 @@ test('MP3 is honestly detected as Lossy and NEVER labeled Lossless or Hi-Res', (
   assert.equal(meta.codec, 'MP3');
   assert.equal(meta.isLossless, false);
   assert.equal(meta.isHiRes, false);
+});
+
+test('Flat EQ produces 0 dB unity response across all bands', () => {
+  assert.equal(EQ_BANDS.length, 10);
+  const curve = computeFrequencyResponseDb(EQ_PRESETS.Flat, 0);
+  for (const pt of curve) {
+    assert.equal(pt.db, 0);
+  }
+});
+
+test('Boosting and cutting EQ bands shift frequency response and preamp shifts headroom', () => {
+  const boosted = [...EQ_PRESETS.Flat];
+  boosted[5] = 6; // +6 dB at 1 kHz
+  const curve = computeFrequencyResponseDb(boosted, 0, 48000, [1000]);
+  assert.ok(curve[0].db >= 5.5);
+
+  const preamped = computeFrequencyResponseDb(boosted, -6, 48000, [1000]);
+  assert.ok(preamped[0].db <= 0.5 && preamped[0].db >= -0.5);
+
+  const cut = [...EQ_PRESETS.Flat];
+  cut[2] = -6; // -6 dB at 125 Hz
+  const cutCurve = computeFrequencyResponseDb(cut, 0, 48000, [125]);
+  assert.ok(cutCurve[0].db <= -5.5);
+});
+
+test('Combined multi-band EQ boost accounts for adjacent filter overlap', () => {
+  const bassMax = estimateCombinedBoostDb(EQ_PRESETS['Bass Boost']);
+  assert.ok(bassMax >= 6.0);
+  assert.ok(SPATIAL_MODES.studio && SPATIAL_MODES.hall && SPATIAL_MODES.original);
 });
