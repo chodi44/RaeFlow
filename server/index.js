@@ -440,6 +440,8 @@ function serializeRoom(room) {
     queueMode: room.queueMode || 'democratic',
     maxParticipants: room.maxParticipants || 50,
     chatEnabled: room.chatEnabled !== false,
+    locked: Boolean(room.locked),
+    serverTime: Date.now(),
     playback: room.playback,
     members: Array.from(room.members.values()),
     messages: room.messages.slice(-50),
@@ -488,6 +490,8 @@ app.post('/api/rooms', (req, res) => {
     queueMode: 'democratic',
     maxParticipants: 50,
     chatEnabled: true,
+    locked: false,
+    revision: 0,
     playback: null,
     members: new Map([
       [
@@ -498,6 +502,8 @@ app.post('/api/rooms', (req, res) => {
           avatar: avatar || '🎧',
           dance: 'jump',
           status: 'Listening',
+          x: 0,
+          z: 0,
           lastSeen: Date.now(),
         },
       ],
@@ -534,6 +540,9 @@ app.post('/api/rooms/join', (req, res) => {
   if (!target) return res.status(404).json({ error: 'Room not found' });
 
   const existing = target.members.get(memberId);
+  if (!existing && target.locked) {
+    return res.status(403).json({ error: 'Room is locked by the host' });
+  }
   if (!existing && target.members.size >= (target.maxParticipants || 50)) {
     return res.status(409).json({ error: 'Room is full' });
   }
@@ -543,6 +552,8 @@ app.post('/api/rooms/join', (req, res) => {
     avatar: avatar || existing?.avatar || '🕺',
     dance: existing?.dance || 'sway',
     status: existing?.status || 'Listening',
+    x: existing?.x ?? 0,
+    z: existing?.z ?? 0,
     lastSeen: Date.now(),
   });
   res.json({ room: serializeRoom(target) });
@@ -611,16 +622,20 @@ app.post('/api/rooms/:id/action', (req, res) => {
     case 'play_track':
       if (!isMusician) return res.status(403).json({ error: 'Musician or Admin only' });
       if (payload?.track) {
+        room.revision = (room.revision || 0) + 1;
         room.playback = {
           track: payload.track,
           isPlaying: true,
           startedAt: Date.now(),
           positionSec: payload.positionSec || 0,
+          revision: room.revision,
         };
       }
       break;
     case 'toggle_play':
       if (!isMusician || !room.playback) break;
+      room.revision = (room.revision || 0) + 1;
+      room.playback.revision = room.revision;
       if (room.playback.isPlaying) {
         const elapsed = (Date.now() - room.playback.startedAt) / 1000;
         room.playback.positionSec = (room.playback.positionSec || 0) + elapsed;
@@ -632,8 +647,37 @@ app.post('/api/rooms/:id/action', (req, res) => {
       break;
     case 'seek_track':
       if (!isMusician || !room.playback) break;
+      room.revision = (room.revision || 0) + 1;
+      room.playback.revision = room.revision;
       room.playback.positionSec = Math.max(0, Number(payload?.positionSec) || 0);
       room.playback.startedAt = Date.now();
+      break;
+    case 'next_request':
+      if (!isMusician || !room.requests.length) break;
+      {
+        const nextReq = room.requests.shift();
+        if (nextReq?.track) {
+          room.revision = (room.revision || 0) + 1;
+          room.playback = {
+            track: nextReq.track,
+            isPlaying: true,
+            startedAt: Date.now(),
+            positionSec: 0,
+            revision: room.revision,
+          };
+        }
+      }
+      break;
+    case 'toggle_lock':
+      if (!isAdmin) return res.status(403).json({ error: 'Admin only' });
+      room.locked = !room.locked;
+      break;
+    case 'move_avatar':
+      if (room.members.has(memberId)) {
+        const m = room.members.get(memberId);
+        m.x = Math.max(-5, Math.min(5, Number(payload?.x) || 0));
+        m.z = Math.max(-5, Math.min(5, Number(payload?.z) || 0));
+      }
       break;
     case 'set_queue_mode':
       if (!isAdmin) return res.status(403).json({ error: 'Admin only' });

@@ -74,8 +74,9 @@ export default function LiveRooms({
   const [world, setWorld] = useState('garden');
   const [fullscreen3D, setFullscreen3D] = useState(false);
   const [showQrModal, setShowQrModal] = useState(false);
+  const [selectedMember, setSelectedMember] = useState(null);
   const [syncQuality, setSyncQuality] = useState('Excellent');
-  const [tab, setTab] = useState('chat'); // 'chat' | 'requests' | 'guests'
+  const [tab, setTab] = useState('chat'); // 'chat' | 'requests' | 'guests' | 'studio'
   const [chatText, setChatText] = useState('');
   const [reqQuery, setReqQuery] = useState('');
   const [reqResults, setReqResults] = useState([]);
@@ -83,6 +84,7 @@ export default function LiveRooms({
   const [copiedCode, setCopiedCode] = useState(false);
   const lastSyncedStartRef = useRef(0);
   const lastSyncedPlayingRef = useRef(null);
+  const lastRevisionRef = useRef(-1);
 
   const fetchLobby = async () => {
     try {
@@ -123,14 +125,19 @@ export default function LiveRooms({
           setActiveRoom(data.room);
           const pb = data.room.playback;
           if (pb?.track) {
+            const rev = pb.revision ?? 0;
+            const isNewRevision = rev > lastRevisionRef.current;
             const stateChanged =
+              isNewRevision ||
               pb.startedAt !== lastSyncedStartRef.current ||
               pb.isPlaying !== lastSyncedPlayingRef.current;
-            if (stateChanged) {
+            if (stateChanged && rev >= lastRevisionRef.current) {
+              lastRevisionRef.current = rev;
               lastSyncedStartRef.current = pb.startedAt;
               lastSyncedPlayingRef.current = pb.isPlaying;
+              const serverNow = data.room.serverTime || Date.now();
               const offset = pb.isPlaying
-                ? Math.max(0, (pb.positionSec || 0) + (Date.now() - pb.startedAt) / 1000)
+                ? Math.max(0, (pb.positionSec || 0) + (serverNow - pb.startedAt) / 1000)
                 : Math.max(0, pb.positionSec || 0);
               if (onSyncRoomPlayback) {
                 onSyncRoomPlayback({ track: pb.track, isPlaying: pb.isPlaying, offsetSec: offset });
@@ -880,7 +887,10 @@ export default function LiveRooms({
                 key={m.id}
                 style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '8px 12px', borderRadius: 12, background: 'rgba(255,255,255,0.05)' }}
               >
-                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                <div
+                  style={{ display: 'flex', alignItems: 'center', gap: 10, cursor: 'pointer' }}
+                  onClick={() => setSelectedMember(m)}
+                >
                   <span style={{ fontSize: 20 }}>{m.avatar}</span>
                   <div>
                     <div style={{ fontWeight: 600, fontSize: 13.5 }}>{m.name}</div>
@@ -933,12 +943,41 @@ export default function LiveRooms({
             <button type="button" className="btn-primary" onClick={() => sendAction('toggle_play')}>
               {activeRoom.playback?.isPlaying ? 'Pause for Everyone' : 'Play for Everyone'}
             </button>
+            {activeRoom.requests.length > 0 && (
+              <button type="button" className="btn-secondary" onClick={() => sendAction('next_request')}>
+                Next in Queue
+              </button>
+            )}
             <button type="button" className="btn-secondary" onClick={() => sendAction('seek_track', { positionSec: 0 })}>
               Restart Track
             </button>
             <button type="button" className="btn-secondary" onClick={() => sendAction('toggle_chat')}>
               Chat: {activeRoom.chatEnabled !== false ? 'Enabled' : 'Disabled'}
             </button>
+            <button type="button" className="btn-secondary" onClick={() => sendAction('toggle_lock')}>
+              {activeRoom.locked ? 'Unlock Room' : 'Lock Room'}
+            </button>
+          </div>
+          <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-muted)' }}>
+            Move Your Avatar in 3D Studio
+          </div>
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+            {[
+              { label: 'Center', x: 0, z: 0 },
+              { label: 'DJ Desk', x: 0, z: -3 },
+              { label: 'Left Speaker', x: -3.5, z: -1 },
+              { label: 'Right Speaker', x: 3.5, z: -1 },
+            ].map((pos) => (
+              <button
+                key={pos.label}
+                type="button"
+                className="filter-pill"
+                style={{ padding: '5px 11px', fontSize: 11.5 }}
+                onClick={() => sendAction('move_avatar', { x: pos.x, z: pos.z })}
+              >
+                {pos.label}
+              </button>
+            ))}
           </div>
           <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-muted)' }}>
             Transfer Host or Assign Guest DJ
@@ -974,6 +1013,34 @@ export default function LiveRooms({
                 Invite listeners with the QR code or room code to assign DJs or transfer host.
               </div>
             )}
+          </div>
+        </div>
+      )}
+
+      {selectedMember && (
+        <div className="bottom-sheet-backdrop" onClick={() => setSelectedMember(null)}>
+          <div className="bottom-sheet" onClick={(e) => e.stopPropagation()} style={{ textAlign: 'center' }}>
+            <div className="sheet-handle" />
+            <div style={{ fontSize: 42, marginBottom: 8 }}>{selectedMember.avatar}</div>
+            <h4 style={{ margin: '0 0 4px', fontSize: 18, fontWeight: 800 }}>{selectedMember.name}</h4>
+            <div style={{ fontSize: 13, color: '#dcb4e8', marginBottom: 14 }}>
+              {selectedMember.id === activeRoom.adminId ? 'Host' : selectedMember.id === activeRoom.musicianId ? 'DJ' : 'Listener'} • {selectedMember.status || 'Listening'}
+            </div>
+            <div style={{ display: 'flex', gap: 8, justifyContent: 'center', flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                className="btn-primary"
+                onClick={() => {
+                  sendAction('react', { emoji: '🔥' });
+                  setSelectedMember(null);
+                }}
+              >
+                Send Reaction 🔥
+              </button>
+              <button type="button" className="btn-secondary" onClick={() => setSelectedMember(null)}>
+                Close
+              </button>
+            </div>
           </div>
         </div>
       )}
