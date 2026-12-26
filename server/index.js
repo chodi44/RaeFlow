@@ -293,6 +293,36 @@ const NEON_AUTH_BASE =
   process.env.NEON_AUTH_URL ||
   'https://ep-lively-frost-brr31mjb.neonauth.c-6.ap-southeast-1.aws.neon.tech/neondb/auth';
 
+// Trusted-origin Neon Auth proxy for native Android/iOS APK (avoids Origin: https://localhost rejections)
+app.all('/api/neon-auth/*', express.raw({ type: '*/*', limit: '2mb' }), async (req, res) => {
+  try {
+    const subPath = req.params[0] || '';
+    const qs = req.url.includes('?') ? req.url.slice(req.url.indexOf('?')) : '';
+    const targetUrl = `${NEON_AUTH_BASE}/${subPath}${qs}`;
+    const headers = {
+      'Content-Type': req.headers['content-type'] || 'application/json',
+      Origin: 'https://raeflow.onrender.com',
+      Referer: 'https://raeflow.onrender.com/',
+    };
+    if (req.headers.authorization) headers.Authorization = req.headers.authorization;
+    if (req.headers.cookie) headers.Cookie = req.headers.cookie;
+
+    const upstream = await fetch(targetUrl, {
+      method: req.method,
+      headers,
+      body: ['GET', 'HEAD'].includes(req.method) ? undefined : req.body,
+    });
+    const setCookies = typeof upstream.headers.getSetCookie === 'function' ? upstream.headers.getSetCookie() : [];
+    if (setCookies.length) res.setHeader('Set-Cookie', setCookies);
+    const ct = upstream.headers.get('content-type');
+    if (ct) res.setHeader('Content-Type', ct);
+    const buf = Buffer.from(await upstream.arrayBuffer());
+    res.status(upstream.status).send(buf);
+  } catch (err) {
+    res.status(502).json({ error: err?.message || 'Auth proxy error' });
+  }
+});
+
 app.get('/api/auth/mobile-start', (req, res) => {
   const origin = `${req.protocol}://${req.get('host')}`;
   const callbackURL = `${origin}/api/auth/mobile-callback`;
@@ -1468,7 +1498,7 @@ function loadReleasesState() {
     }
   } catch {}
   return {
-    latestVersion: '1.0.2',
+    latestVersion: '1.0.3',
     announcement: '',
     contentManifest: {
       version: '1.0.0',
@@ -1480,20 +1510,29 @@ function loadReleasesState() {
     contentManifestHistory: [],
     ios: {
       status: 'xcode_only',
-      latestVersion: '1.0.2',
+      latestVersion: '1.0.3',
       releaseNotes: 'Initial native iOS SwiftUI + AVAudioEngine release.',
       url: '',
       notes: 'Native iOS Xcode project (ios/App) is ready. Direct .ipa download alone cannot install on iOS; distribute via TestFlight, App Store, or an Apple-eligible marketplace.',
     },
     releases: [
       {
-        version: '1.0.2',
+        version: '1.0.3',
         platform: 'android',
-        fileName: 'raeflow-1.0.2.apk',
-        releaseNotes: '• Fixed status bar & navigation bar overlap on Android\n• Fixed in-APK audio streaming & album artwork loading\n• Fixed Google Sign-In return flow & keyboard resize',
+        fileName: 'raeflow-1.0.3.apk',
+        releaseNotes: '• Added native Android Back button navigation\n• Fixed in-APK email login/signup/OTP via trusted proxy\n• Added Continue as Guest on Login & Sign Up',
         downloadCount: 0,
         outdated: false,
         publishedAt: new Date().toISOString(),
+      },
+      {
+        version: '1.0.2',
+        platform: 'android',
+        fileName: 'raeflow-1.0.2.apk',
+        releaseNotes: 'Fixed status bar & navigation bar overlap.',
+        downloadCount: 0,
+        outdated: true,
+        publishedAt: '2026-12-26T18:32:00.000Z',
       },
       {
         version: '1.0.1',

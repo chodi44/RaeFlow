@@ -227,20 +227,22 @@ export default function LandingPage({
                   </button>
                 </>
               )}
-              <a
-                href="/api/releases/download/android"
-                className="btn-secondary"
-                style={{
-                  minHeight: 46,
-                  padding: '11px 18px',
-                  fontSize: 14,
-                  textDecoration: 'none',
-                  touchAction: 'manipulation',
-                  borderColor: 'rgba(220,180,232,0.38)',
-                }}
-              >
-                <Download size={16} color="#DCB4E8" /> Download Android APK
-              </a>
+              {!(typeof window !== 'undefined' && window.Capacitor?.isNativePlatform?.()) && (
+                <a
+                  href="/api/releases/download/android"
+                  className="btn-secondary"
+                  style={{
+                    minHeight: 46,
+                    padding: '11px 18px',
+                    fontSize: 14,
+                    textDecoration: 'none',
+                    touchAction: 'manipulation',
+                    borderColor: 'rgba(220,180,232,0.38)',
+                  }}
+                >
+                  <Download size={16} color="#DCB4E8" /> Download Android APK
+                </a>
+              )}
             </div>
           </div>
 

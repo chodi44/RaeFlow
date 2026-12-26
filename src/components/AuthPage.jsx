@@ -5,7 +5,7 @@ import { Browser } from '@capacitor/browser';
 import { App as CapApp } from '@capacitor/app';
 import { authClient } from '../auth/authClient';
 
-export default function AuthPage({ mode, onSwitchMode, onBack, onAuthSuccess }) {
+export default function AuthPage({ mode, onSwitchMode, onBack, onAuthSuccess, onGuestMode }) {
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -417,6 +417,17 @@ export default function AuthPage({ mode, onSwitchMode, onBack, onAuthSuccess }) 
             >
               Continue with Google
             </button>
+            {onGuestMode && (
+              <button
+                type="button"
+                className="btn-secondary"
+                disabled={loading}
+                style={{ minHeight: 44, justifyContent: 'center' }}
+                onClick={onGuestMode}
+              >
+                Continue as Guest
+              </button>
+            )}
 
             <div style={{ marginTop: 10, textAlign: 'center', fontSize: 13, color: '#a9a6b8' }}>
               Already have an account?{' '}
@@ -635,6 +646,17 @@ export default function AuthPage({ mode, onSwitchMode, onBack, onAuthSuccess }) 
             >
               Continue with Google
             </button>
+            {onGuestMode && (
+              <button
+                type="button"
+                className="btn-secondary"
+                disabled={loading}
+                style={{ minHeight: 44, justifyContent: 'center' }}
+                onClick={onGuestMode}
+              >
+                Continue as Guest
+              </button>
+            )}
 
             <div style={{ marginTop: 10, textAlign: 'center', fontSize: 13, color: '#a9a6b8' }}>
               Don&apos;t have an account?{' '}

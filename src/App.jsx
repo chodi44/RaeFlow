@@ -47,6 +47,7 @@ import MoodAssistant from './components/MoodAssistant';
 import QueuePanel, { AUTOPLAY_OPTIONS } from './components/QueuePanel';
 import FullPlayer from './components/FullPlayer';
 import AuthPage from './components/AuthPage';
+import { App as CapApp } from '@capacitor/app';
 import { TideBackground, SCENES, sceneFor } from './components/TideBackground';
 import LandingPage from './components/LandingPage';
 import LiveRooms from './components/LiveRooms';
@@ -2033,6 +2034,7 @@ export default function App() {
               mode={authScreen}
               onSwitchMode={(m) => setAuthScreen(m)}
               onBack={() => setAuthScreen('landing')}
+              onGuestMode={() => setAuthScreen('guest-room')}
               onAuthSuccess={async () => {
                 await loadCloudState();
                 setShowLanding(false);
@@ -4338,6 +4340,73 @@ export default function App() {
   useEffect(() => {
     localStorage.setItem('raeflow_auto_content_update', JSON.stringify(autoContentUpdate));
   }, [autoContentUpdate]);
+
+  const viewHistoryRef = useRef(['home']);
+  const lastTrackedViewRef = useRef('home');
+  useEffect(() => {
+    if (view && view !== lastTrackedViewRef.current) {
+      viewHistoryRef.current = [...viewHistoryRef.current.slice(-15), view];
+      lastTrackedViewRef.current = view;
+    }
+  }, [view]);
+
+  // Native Android hardware Back button navigation (never exits to Chrome)
+  useEffect(() => {
+    if (!window.Capacitor?.isNativePlatform?.()) return;
+    let listener;
+    const setup = async () => {
+      listener = await CapApp.addListener('backButton', () => {
+        if (pendingUpdateInfo) return setPendingUpdateInfo(null);
+        if (showQualitySheet) return setShowQualitySheet(false);
+        if (addToPlaylistTrack) return setAddToPlaylistTrack(null);
+        if (showQueueSheet) return setShowQueueSheet(false);
+        if (showHiFiDrawer) return setShowHiFiDrawer(false);
+        if (showLyricsDrawer) return setShowLyricsDrawer(false);
+        if (visualizerOnly) return setVisualizerOnly(false);
+        if (immersiveMode) return setImmersiveMode(false);
+
+        if (showLanding || !authSession?.user) {
+          if (authScreen === 'signup') return setAuthScreen('login');
+          if (['login', 'guest-room', 'downloads', 'taste'].includes(authScreen)) {
+            return setAuthScreen('landing');
+          }
+          return CapApp.minimizeApp();
+        }
+
+        if (view !== 'home') {
+          const hist = viewHistoryRef.current;
+          if (hist.length > 1) {
+            hist.pop();
+            const prev = hist[hist.length - 1] || 'home';
+            lastTrackedViewRef.current = prev;
+            setView(prev);
+          } else {
+            setView('home');
+          }
+          return;
+        }
+
+        CapApp.minimizeApp();
+      });
+    };
+    setup();
+    return () => {
+      listener?.remove?.();
+    };
+  }, [
+    pendingUpdateInfo,
+    showQualitySheet,
+    addToPlaylistTrack,
+    showQueueSheet,
+    showHiFiDrawer,
+    showLyricsDrawer,
+    visualizerOnly,
+    immersiveMode,
+    showLanding,
+    authSession?.user,
+    authScreen,
+    view,
+  ]);
 
   // Background check for automatic content updates & native app updates (never interrupts playback)
   useEffect(() => {
