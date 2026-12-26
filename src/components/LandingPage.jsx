@@ -1,6 +1,5 @@
-import React, { useState } from 'react';
-import { motion } from 'framer-motion';
-import { Play, Disc3, Music, Sparkles, Radio, Sliders } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { Play, Disc3, Music, Sparkles, Radio, Sliders, Download, PlusCircle } from 'lucide-react';
 import { TIDEWAVE_ALBUMS } from '../data/tidewaveAlbums';
 import NativeDownloadsView from './NativeDownloadsView';
 
@@ -29,6 +28,7 @@ function LandingCover({ src, alt }) {
       src={src}
       alt={alt}
       loading="lazy"
+      decoding="async"
       onError={() => setFailed(true)}
       style={{
         width: '100%',
@@ -65,11 +65,34 @@ export default function LandingPage({
   onChangeAlbumShader,
   onLogin,
   onSignup,
+  onOpenPlayer,
   onJoinGuestRoom,
   onOpenDownloads,
   trendingTracks = [],
   onPlayTrendingTrack,
 }) {
+  const [showVisuals, setShowVisuals] = useState(false);
+  const [vinylVisible, setVinylVisible] = useState(true);
+  const vinylRef = useRef(null);
+  const reducedMotion =
+    typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
+
+  useEffect(() => {
+    const id = requestAnimationFrame(() => setShowVisuals(true));
+    return () => cancelAnimationFrame(id);
+  }, []);
+
+  useEffect(() => {
+    const el = vinylRef.current;
+    if (!el || typeof IntersectionObserver === 'undefined') return;
+    const obs = new IntersectionObserver(
+      (entries) => setVinylVisible(Boolean(entries[0]?.isIntersecting)),
+      { threshold: 0.05 }
+    );
+    obs.observe(el);
+    return () => obs.disconnect();
+  }, [showVisuals]);
+
   return (
     <div
       style={{
@@ -77,6 +100,8 @@ export default function LandingPage({
         zIndex: 5,
         width: '100%',
         minHeight: '100dvh',
+        overflowX: 'hidden',
+        scrollBehavior: 'smooth',
         color: '#f5f3f8',
         display: 'flex',
         flexDirection: 'column',
@@ -110,7 +135,7 @@ export default function LandingPage({
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexShrink: 0 }}>
             <Disc3 size={22} color="#DCB4E8" />
-            <span style={{ fontWeight: 800, fontSize: 18, letterSpacing: '-0.02em' }}>RaeFlow</span>
+            <span style={{ fontWeight: 800, fontSize: 18, letterSpacing: '-0.02em' }}>Music Universe</span>
           </div>
 
           <button
@@ -138,14 +163,9 @@ export default function LandingPage({
           gap: 32,
         }}
       >
-        {/* Hero */}
+        {/* Hero — immediate interactive controls, zero blocking */}
         <div className="tw-hero-grid">
-          <motion.div
-            className="tw-hero-copy"
-            initial={{ opacity: 0, y: 16 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.45 }}
-          >
+          <div className="tw-hero-copy">
             <h1
               style={{
                 margin: '0 0 14px',
@@ -160,46 +180,90 @@ export default function LandingPage({
             </h1>
             <p
               style={{
-                margin: '0 0 24px',
+                margin: '0 0 22px',
                 fontSize: 'clamp(15px, 2.2vw, 18px)',
                 color: 'rgba(245, 243, 248, 0.78)',
                 lineHeight: 1.5,
               }}
             >
-              Hi-Res streaming, live 3D rooms, and visuals that move with every beat.
+              Hi-Res streaming, live 3D listening rooms, and studio visuals that move with every beat.
             </p>
 
-            <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
               <button
                 type="button"
                 className="btn-primary"
                 style={{
-                  minHeight: 48,
-                  padding: '13px 28px',
-                  fontSize: 15,
+                  minHeight: 46,
+                  padding: '12px 24px',
+                  fontSize: 14.5,
                   background: 'linear-gradient(135deg, #dcb4e8 0%, #93c5fd 100%)',
                   color: '#06070f',
                   fontWeight: 700,
+                  touchAction: 'manipulation',
+                  transition: 'transform 0.15s ease',
                 }}
-                onClick={onSignup}
+                onClick={onOpenPlayer || onSignup}
               >
-                Sign up free
+                <Play size={16} fill="#06070f" /> Listen Now
               </button>
               {onJoinGuestRoom && (
-                <button
-                  type="button"
-                  className="btn-secondary"
-                  style={{ minHeight: 48, padding: '12px 20px', fontSize: 14.5 }}
-                  onClick={onJoinGuestRoom}
-                >
-                  <Radio size={16} /> Join Room as Guest
-                </button>
+                <>
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    style={{ minHeight: 46, padding: '11px 18px', fontSize: 14, touchAction: 'manipulation' }}
+                    onClick={onJoinGuestRoom}
+                  >
+                    <PlusCircle size={16} /> Create Room
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    style={{ minHeight: 46, padding: '11px 18px', fontSize: 14, touchAction: 'manipulation' }}
+                    onClick={onJoinGuestRoom}
+                  >
+                    <Radio size={16} /> Join Room
+                  </button>
+                </>
               )}
+              <a
+                href="/api/releases/download/android"
+                className="btn-secondary"
+                style={{
+                  minHeight: 46,
+                  padding: '11px 18px',
+                  fontSize: 14,
+                  textDecoration: 'none',
+                  touchAction: 'manipulation',
+                  borderColor: 'rgba(220,180,232,0.38)',
+                }}
+              >
+                <Download size={16} color="#DCB4E8" /> Download Android APK
+              </a>
             </div>
-          </motion.div>
+          </div>
 
-          {/* Peeking Albums */}
-          <div className="tw-hero-albums">
+          {/* Smooth Rotating Vinyl + Peeking Albums (deferred 1 frame so hero controls are instant) */}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+            {showVisuals && (
+              <div
+                ref={vinylRef}
+                aria-hidden="true"
+                style={{
+                  alignSelf: 'center',
+                  width: 148,
+                  height: 148,
+                  borderRadius: '50%',
+                  background:
+                    'radial-gradient(circle at 50% 50%, #dcb4e8 0 11%, #141526 12% 24%, #090a14 25% 58%, #1e1b3a 60%, #090a14 100%)',
+                  boxShadow: '0 0 42px rgba(220, 180, 232, 0.25), inset 0 0 0 1px rgba(255,255,255,0.12)',
+                  willChange: 'transform',
+                  animation: !reducedMotion && vinylVisible ? 'spin 16s linear infinite' : 'none',
+                }}
+              />
+            )}
+            <div className="tw-hero-albums">
             {TIDEWAVE_ALBUMS.map((alb, i) => (
               <button
                 key={alb.id}
@@ -230,6 +294,7 @@ export default function LandingPage({
                 </div>
               </button>
             ))}
+            </div>
           </div>
         </div>
 

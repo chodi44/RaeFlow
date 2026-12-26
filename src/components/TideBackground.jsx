@@ -275,11 +275,19 @@ function PhotoShaderLayer({ imageUrl, bassRef }) {
         gl.uniform1f(u.bass, still ? 0 : (bassRef?.current?.bass || 0));
         gl.drawArrays(gl.TRIANGLES, 0, 3);
       }
-      if (!still) frame = requestAnimationFrame(draw);
+      if (!still && !document.hidden) frame = requestAnimationFrame(draw);
     };
+    const onVis = () => {
+      if (!document.hidden && !still) {
+        cancelAnimationFrame(frame);
+        frame = requestAnimationFrame(draw);
+      }
+    };
+    document.addEventListener('visibilitychange', onVis);
     frame = requestAnimationFrame(draw);
     return () => {
       cancelled = true;
+      document.removeEventListener('visibilitychange', onVis);
       cancelAnimationFrame(frame);
     };
   }, [imageUrl, bassRef]);
@@ -321,9 +329,15 @@ export function TideBackground({ scene = 'violet', imageUrl = '', bassRef, dim =
       ['res', 't', 'bass', 'dpr', 'mode'].map((n) => [n, gl.getUniformLocation(program, n)])
     );
     const still = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
+    const isLowPower =
+      (navigator.hardwareConcurrency && navigator.hardwareConcurrency <= 4) ||
+      (navigator.deviceMemory && navigator.deviceMemory <= 4) ||
+      Boolean(navigator.connection?.saveData);
+    const maxDpr = isLowPower ? 1 : 1.5;
     let frame;
+    let startTimer;
     const draw = (ms) => {
-      const dpr = Math.min(window.devicePixelRatio || 1, 3);
+      const dpr = Math.min(window.devicePixelRatio || 1, maxDpr);
       const w = Math.max(1, Math.round(canvas.clientWidth * dpr));
       const h = Math.max(1, Math.round(canvas.clientHeight * dpr));
       if (canvas.width !== w || canvas.height !== h) {
@@ -338,10 +352,24 @@ export function TideBackground({ scene = 'violet', imageUrl = '', bassRef, dim =
       gl.uniform1f(u.dpr, dpr);
       gl.uniform1i(u.mode, modeRef.current);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
-      if (!still) frame = requestAnimationFrame(draw);
+      if (!still && !document.hidden) frame = requestAnimationFrame(draw);
     };
-    frame = requestAnimationFrame(draw);
-    return () => cancelAnimationFrame(frame);
+    const onVis = () => {
+      if (!document.hidden && !still) {
+        cancelAnimationFrame(frame);
+        frame = requestAnimationFrame(draw);
+      }
+    };
+    document.addEventListener('visibilitychange', onVis);
+    // Defer first heavy shader frame slightly so hero text and buttons paint immediately
+    startTimer = setTimeout(() => {
+      frame = requestAnimationFrame(draw);
+    }, 30);
+    return () => {
+      clearTimeout(startTimer);
+      document.removeEventListener('visibilitychange', onVis);
+      cancelAnimationFrame(frame);
+    };
   }, [bassRef]);
 
   return (
