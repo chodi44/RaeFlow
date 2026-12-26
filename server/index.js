@@ -289,11 +289,92 @@ function normalizeItunesTrack(t) {
   };
 }
 
-app.get('/api/auth/mobile-callback', (req, res) => {
-  const qs = new URLSearchParams(req.query || {}).toString();
-  const deepLink = `app.musicuniverse.raeflow://auth-callback${qs ? `?${qs}` : ''}`;
+const NEON_AUTH_BASE =
+  process.env.NEON_AUTH_URL ||
+  'https://ep-lively-frost-brr31mjb.neonauth.c-6.ap-southeast-1.aws.neon.tech/neondb/auth';
+
+app.get('/api/auth/mobile-start', (req, res) => {
+  const origin = `${req.protocol}://${req.get('host')}`;
+  const callbackURL = `${origin}/api/auth/mobile-callback`;
   res.setHeader('Content-Type', 'text/html; charset=utf-8');
-  res.send(`<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Returning to RaeFlow</title><script>window.location.replace(${JSON.stringify(deepLink)});</script></head><body style="background:#06070f;color:#f5f3f8;font-family:sans-serif;display:grid;place-items:center;min-height:100vh;text-align:center;padding:24px;"><div><h2>Returning to RaeFlow...</h2><p><a href="${deepLink}" style="display:inline-block;margin-top:12px;padding:12px 24px;border-radius:999px;background:#dcb4e8;color:#06070f;font-weight:700;text-decoration:none;">Open RaeFlow</a></p></div></body></html>`);
+  res.send(`<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Sign in with Google — RaeFlow</title></head>
+<body style="background:#06070f;color:#f5f3f8;font-family:system-ui,sans-serif;display:grid;place-items:center;min-height:100vh;text-align:center;padding:24px;">
+  <div>
+    <h2 style="margin:0 0 8px;">Connecting to Google...</h2>
+    <p id="msg" style="color:#a9a6b8;font-size:14px;">Opening Google Account Picker</p>
+  </div>
+  <script>
+    (async function(){
+      try {
+        const r = await fetch(${JSON.stringify(NEON_AUTH_BASE)} + '/sign-in/social', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'include',
+          body: JSON.stringify({ provider: 'google', callbackURL: ${JSON.stringify(callbackURL)} })
+        });
+        const d = await r.json();
+        if (d && d.url) {
+          window.location.replace(d.url);
+          return;
+        }
+        document.getElementById('msg').textContent = (d && d.message) || 'Could not start Google sign-in.';
+      } catch (e) {
+        document.getElementById('msg').textContent = 'Network error starting Google sign-in.';
+      }
+    })();
+  </script>
+</body></html>`);
+});
+
+app.get('/api/auth/mobile-callback', (req, res) => {
+  const origin = `${req.protocol}://${req.get('host')}`;
+  res.setHeader('Content-Type', 'text/html; charset=utf-8');
+  res.send(`<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Returning to RaeFlow</title></head>
+<body style="background:#06070f;color:#f5f3f8;font-family:system-ui,sans-serif;display:grid;place-items:center;min-height:100vh;text-align:center;padding:24px;">
+  <div style="max-width:340px;">
+    <h2 style="margin:0 0 8px;">Sign-in Complete</h2>
+    <p id="status" style="color:#a9a6b8;font-size:14px;margin:0 0 18px;">Returning to RaeFlow...</p>
+    <a id="returnBtn" href="app.musicuniverse.raeflow://auth-callback" style="display:inline-block;padding:13px 26px;border-radius:999px;background:linear-gradient(135deg,#dcb4e8,#93c5fd);color:#06070f;font-weight:700;text-decoration:none;font-size:15px;">Return to RaeFlow</a>
+  </div>
+  <script>
+    (async function(){
+      var params = new URLSearchParams(window.location.search);
+      try {
+        var sr = await fetch(${JSON.stringify(NEON_AUTH_BASE)} + '/get-session', { credentials: 'include' });
+        var sd = await sr.json();
+        var tr = await fetch(${JSON.stringify(NEON_AUTH_BASE)} + '/token', { credentials: 'include' });
+        var td = tr.ok ? await tr.json() : {};
+        if (td && td.token) {
+          var dr = await fetch(${JSON.stringify(origin)} + '/api/auth/device-token', {
+            method: 'POST',
+            headers: { 'Authorization': 'Bearer ' + td.token }
+          });
+          var dd = dr.ok ? await dr.json() : null;
+          if (dd && dd.deviceToken) params.set('token', dd.deviceToken);
+        }
+        if (sd && sd.user) {
+          if (sd.user.id) params.set('id', sd.user.id);
+          if (sd.user.name) params.set('name', sd.user.name);
+          if (sd.user.email) params.set('email', sd.user.email);
+        }
+      } catch (e) {}
+
+      var qs = params.toString();
+      var customUrl = 'app.musicuniverse.raeflow://auth-callback' + (qs ? '?' + qs : '');
+      var isAndroid = /android/i.test(navigator.userAgent);
+      var targetUrl = isAndroid
+        ? 'intent://auth-callback' + (qs ? '?' + qs : '') + '#Intent;scheme=app.musicuniverse.raeflow;package=app.musicuniverse.raeflow;end'
+        : customUrl;
+
+      var btn = document.getElementById('returnBtn');
+      btn.href = targetUrl;
+      window.location.replace(targetUrl);
+      setTimeout(function(){
+        document.getElementById('status').textContent = 'Tap the button below if RaeFlow did not open automatically.';
+      }, 1200);
+    })();
+  </script>
+</body></html>`);
 });
 
 app.get('/api/health', (_req, res) => {

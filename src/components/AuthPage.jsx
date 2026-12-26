@@ -36,6 +36,19 @@ export default function AuthPage({ mode, onSwitchMode, onBack, onAuthSuccess }) 
         } catch {}
         setInfo('Completing Google sign-in...');
         try {
+          const parsed = new URL(url);
+          const token = parsed.searchParams.get('token') || '';
+          const id = parsed.searchParams.get('id') || '';
+          const name = parsed.searchParams.get('name') || '';
+          const email = parsed.searchParams.get('email') || '';
+          if (token && (id || email)) {
+            localStorage.setItem(
+              'raeflow_device_auth',
+              JSON.stringify({ token, user: { id: id || email, name: name || email.split('@')[0], email } })
+            );
+            await onAuthSuccess?.();
+            return;
+          }
           const { data } = await authClient.getSession();
           if (data?.user) {
             await onAuthSuccess?.();
@@ -80,25 +93,10 @@ export default function AuthPage({ mode, onSwitchMode, onBack, onAuthSuccess }) 
       if (isNativeApp) {
         nativeAuthPendingRef.current = true;
         setInfo('Opening Google account chooser...');
-        const res = await authClient.signIn.social({
-          provider: 'google',
-          callbackURL: 'https://raeflow.onrender.com/api/auth/mobile-callback',
-          disableRedirect: true,
+        await Browser.open({
+          url: 'https://raeflow.onrender.com/api/auth/mobile-start',
+          presentationStyle: 'popover',
         });
-        if (res?.error) {
-          nativeAuthPendingRef.current = false;
-          setLoading(false);
-          setFormError(res.error.message || 'Google sign-in is unavailable right now.');
-          return;
-        }
-        const oauthUrl = res?.data?.url || res?.url;
-        if (oauthUrl) {
-          await Browser.open({ url: oauthUrl, presentationStyle: 'popover' });
-          return;
-        }
-        nativeAuthPendingRef.current = false;
-        setFormError('Could not start native Google sign-in.');
-        setLoading(false);
         return;
       }
 
