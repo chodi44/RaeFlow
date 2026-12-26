@@ -1,6 +1,8 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
 import { ArrowLeft, Mail, Lock, User, Eye, EyeOff, Disc3, KeyRound } from 'lucide-react';
+import { Browser } from '@capacitor/browser';
+import { App as CapApp } from '@capacitor/app';
 import { authClient } from '../auth/authClient';
 
 export default function AuthPage({ mode, onSwitchMode, onBack, onAuthSuccess }) {
@@ -17,6 +19,53 @@ export default function AuthPage({ mode, onSwitchMode, onBack, onAuthSuccess }) 
   const [fieldErrors, setFieldErrors] = useState({});
   const [formError, setFormError] = useState('');
   const [info, setInfo] = useState('');
+  const nativeAuthPendingRef = useRef(false);
+
+  const isNativeApp = Boolean(typeof window !== 'undefined' && window.Capacitor?.isNativePlatform?.());
+
+  useEffect(() => {
+    if (!isNativeApp) return;
+    let urlListener;
+    let finishListener;
+    const setup = async () => {
+      urlListener = await CapApp.addListener('appUrlOpen', async ({ url }) => {
+        if (!url || !url.startsWith('app.musicuniverse.raeflow://auth-callback')) return;
+        nativeAuthPendingRef.current = false;
+        try {
+          await Browser.close();
+        } catch {}
+        setInfo('Completing Google sign-in...');
+        try {
+          const { data } = await authClient.getSession();
+          if (data?.user) {
+            await onAuthSuccess?.();
+          } else {
+            setFormError('Google sign-in did not return an active session. Please try again.');
+          }
+        } catch (err) {
+          setFormError(err?.message || 'Could not complete Google sign-in.');
+        } finally {
+          setLoading(false);
+        }
+      });
+
+      finishListener = await CapApp.addListener('browserFinished', () => {
+        // Not always fired on deep link; if still pending, user cancelled the in-app sheet
+        setTimeout(() => {
+          if (nativeAuthPendingRef.current) {
+            nativeAuthPendingRef.current = false;
+            setLoading(false);
+            setFormError('Google sign-in was cancelled.');
+          }
+        }, 400);
+      });
+    };
+    setup();
+    return () => {
+      urlListener?.remove?.();
+      finishListener?.remove?.();
+    };
+  }, [isNativeApp, onAuthSuccess]);
 
   const clearErrors = () => {
     setFieldErrors({});
@@ -28,6 +77,31 @@ export default function AuthPage({ mode, onSwitchMode, onBack, onAuthSuccess }) 
     clearErrors();
     setLoading(true);
     try {
+      if (isNativeApp) {
+        nativeAuthPendingRef.current = true;
+        setInfo('Opening Google account chooser...');
+        const res = await authClient.signIn.social({
+          provider: 'google',
+          callbackURL: 'https://raeflow.onrender.com/api/auth/mobile-callback',
+          disableRedirect: true,
+        });
+        if (res?.error) {
+          nativeAuthPendingRef.current = false;
+          setLoading(false);
+          setFormError(res.error.message || 'Google sign-in is unavailable right now.');
+          return;
+        }
+        const oauthUrl = res?.data?.url || res?.url;
+        if (oauthUrl) {
+          await Browser.open({ url: oauthUrl, presentationStyle: 'popover' });
+          return;
+        }
+        nativeAuthPendingRef.current = false;
+        setFormError('Could not start native Google sign-in.');
+        setLoading(false);
+        return;
+      }
+
       const res = await authClient.signIn.social({
         provider: 'google',
         callbackURL: window.location.origin,
@@ -35,9 +109,10 @@ export default function AuthPage({ mode, onSwitchMode, onBack, onAuthSuccess }) 
       if (res?.error) {
         setFormError(res.error.message || 'Google sign-in is unavailable right now.');
       }
+      setLoading(false);
     } catch (err) {
+      nativeAuthPendingRef.current = false;
       setFormError(err?.message || 'Could not start Google sign-in.');
-    } finally {
       setLoading(false);
     }
   };

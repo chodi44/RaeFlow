@@ -2,6 +2,7 @@ import SwiftUI
 import AVFoundation
 import MediaPlayer
 import SceneKit
+import AuthenticationServices
 import Combine
 
 // MARK: - Models
@@ -553,6 +554,61 @@ final class NativeAudioController: ObservableObject {
     }
 }
 
+// MARK: - Native In-App Google Sign-In (ASWebAuthenticationSession)
+
+final class NativeGoogleAuthManager: NSObject, ObservableObject, ASWebAuthenticationPresentationContextProviding {
+    @Published var isSigningIn = false
+    @Published var isSignedIn = false
+    @Published var authError: String?
+
+    private var authSession: ASWebAuthenticationSession?
+
+    func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor {
+        UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .flatMap { $0.windows }
+            .first(where: { $0.isKeyWindow }) ?? ASPresentationAnchor()
+    }
+
+    @MainActor
+    func signInWithGoogle() {
+        authError = nil
+        isSigningIn = true
+        let neonAuth = "https://ep-lively-frost-brr31mjb.neonauth.c-6.ap-southeast-1.aws.neon.tech/neondb/auth/sign-in/social"
+        let callback = "https://raeflow.onrender.com/api/auth/mobile-callback"
+        guard let url = URL(string: "\(neonAuth)?provider=google&callbackURL=\(callback.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? callback)") else {
+            isSigningIn = false
+            authError = "Invalid sign-in URL."
+            return
+        }
+
+        let session = ASWebAuthenticationSession(
+            url: url,
+            callbackURLScheme: "app.musicuniverse.raeflow"
+        ) { [weak self] callbackURL, error in
+            Task { @MainActor in
+                guard let self else { return }
+                self.isSigningIn = false
+                if let err = error as? ASWebAuthenticationSessionError, err.code == .canceledLogin {
+                    self.authError = "Google sign-in was cancelled."
+                    return
+                }
+                if let error {
+                    self.authError = error.localizedDescription
+                    return
+                }
+                if callbackURL != nil {
+                    self.isSignedIn = true
+                }
+            }
+        }
+        session.presentationContextProvider = self
+        session.prefersEphemeralWebBrowserSession = false
+        authSession = session
+        session.start()
+    }
+}
+
 // MARK: - Live Room Sync Manager
 
 final class RoomSyncManager: ObservableObject {
@@ -803,12 +859,19 @@ struct MainStudioRootView: View {
 
 struct HomeStudioView: View {
     @EnvironmentObject var audio: NativeAudioController
+    @StateObject private var googleAuth = NativeGoogleAuthManager()
     let tracks: [RFTrack]
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
+                    if let err = googleAuth.authError {
+                        Text(err)
+                            .font(.caption)
+                            .foregroundStyle(.orange)
+                            .padding(.horizontal)
+                    }
                     Text("Listen to what moves you")
                         .font(.title2.bold())
                         .padding(.horizontal)
@@ -831,6 +894,19 @@ struct HomeStudioView: View {
             }
             .background(Color(red: 0.024, green: 0.027, blue: 0.059))
             .navigationTitle("RaeFlow")
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        if !googleAuth.isSignedIn { googleAuth.signInWithGoogle() }
+                    } label: {
+                        if googleAuth.isSigningIn {
+                            ProgressView()
+                        } else {
+                            Label(googleAuth.isSignedIn ? "Signed In" : "Google", systemImage: googleAuth.isSignedIn ? "checkmark.circle.fill" : "person.crop.circle")
+                        }
+                    }
+                }
+            }
         }
     }
 }

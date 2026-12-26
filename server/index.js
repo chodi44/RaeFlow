@@ -289,6 +289,13 @@ function normalizeItunesTrack(t) {
   };
 }
 
+app.get('/api/auth/mobile-callback', (req, res) => {
+  const qs = new URLSearchParams(req.query || {}).toString();
+  const deepLink = `app.musicuniverse.raeflow://auth-callback${qs ? `?${qs}` : ''}`;
+  res.setHeader('Content-Type', 'text/html; charset=utf-8');
+  res.send(`<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Returning to RaeFlow</title><script>window.location.replace(${JSON.stringify(deepLink)});</script></head><body style="background:#06070f;color:#f5f3f8;font-family:sans-serif;display:grid;place-items:center;min-height:100vh;text-align:center;padding:24px;"><div><h2>Returning to RaeFlow...</h2><p><a href="${deepLink}" style="display:inline-block;margin-top:12px;padding:12px 24px;border-radius:999px;background:#dcb4e8;color:#06070f;font-weight:700;text-decoration:none;">Open RaeFlow</a></p></div></body></html>`);
+});
+
 app.get('/api/health', (_req, res) => {
   res.json({ ok: true, service: 'raeflow-api', db: Boolean(sql), time: new Date().toISOString() });
 });
