@@ -51,6 +51,7 @@ import { TideBackground, SCENES, sceneFor } from './components/TideBackground';
 import LandingPage from './components/LandingPage';
 import LiveRooms from './components/LiveRooms';
 import NativeDownloadsView from './components/NativeDownloadsView';
+import UpdatePromptModal from './components/UpdatePromptModal';
 import { TIDEWAVE_ALBUMS } from './data/tidewaveAlbums';
 import { PHOTO_BACKGROUNDS, photoBgFor } from './data/photoBackgrounds';
 
@@ -185,6 +186,9 @@ export default function App() {
   const skippedIdsRef = useRef([]);
   const activeRoomRef = useRef(null);
   const [masterTracks, setMasterTracks] = useState([]);
+  const [autoContentUpdate, setAutoContentUpdate] = useState(() => loadStorage('raeflow_auto_content_update', true));
+  const [contentManifest, setContentManifest] = useState(() => loadStorage('raeflow_content_manifest', { version: '1.0.0' }));
+  const [pendingUpdateInfo, setPendingUpdateInfo] = useState(null);
   const [installPrompt, setInstallPrompt] = useState(null);
   const [authSession, setAuthSession] = useState(() => {
     const cached = loadStorage('raeflow_device_auth', null);
@@ -4303,10 +4307,56 @@ export default function App() {
     );
   };
 
+  useEffect(() => {
+    localStorage.setItem('raeflow_auto_content_update', JSON.stringify(autoContentUpdate));
+  }, [autoContentUpdate]);
+
+  // Background check for automatic content updates & native app updates (never interrupts playback)
+  useEffect(() => {
+    const platform = window.Capacitor?.getPlatform?.() || 'web';
+    const currentContentVersion = contentManifest?.version || '1.0.0';
+    let cancelled = false;
+    fetch(`/api/updates/check?platform=${encodeURIComponent(platform)}&appVersion=1.0.0&contentVersion=${encodeURIComponent(currentContentVersion)}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((info) => {
+        if (cancelled || !info) return;
+        if (info.contentUpdateAvailable && autoContentUpdate && info.contentManifest) {
+          setContentManifest(info.contentManifest);
+          localStorage.setItem('raeflow_content_manifest', JSON.stringify(info.contentManifest));
+          if (info.contentManifest.themeAccent) {
+            document.documentElement.style.setProperty('--accent', info.contentManifest.themeAccent);
+          }
+        }
+        if (info.appUpdateAvailable) {
+          setPendingUpdateInfo(info);
+        }
+      })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [autoContentUpdate]);
+
   return (
     <>
       {audioElements}
       {renderScreen()}
+      <UpdatePromptModal
+        updateInfo={pendingUpdateInfo}
+        autoContentUpdate={autoContentUpdate}
+        onToggleAutoContentUpdate={() => setAutoContentUpdate((v) => !v)}
+        onDismiss={() => setPendingUpdateInfo(null)}
+        onUpdateNow={() => {
+          const platform = window.Capacitor?.getPlatform?.() || 'web';
+          if (platform === 'ios') {
+            const iosUrl = pendingUpdateInfo?.iosDistribution?.url;
+            if (iosUrl) window.open(iosUrl, '_blank', 'noopener,noreferrer');
+            else setShareToast('iOS updates are delivered via TestFlight or the App Store.');
+          } else if (pendingUpdateInfo?.androidApkUrl) {
+            const base = window.__RAEFLOW_API_BASE__ || '';
+            window.location.href = `${base}${pendingUpdateInfo.androidApkUrl}`;
+          }
+          setPendingUpdateInfo(null);
+        }}
+      />
     </>
   );
 }

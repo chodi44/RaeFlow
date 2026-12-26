@@ -1359,17 +1359,48 @@ const DOWNLOADS_DIR = path.join(__dirname, '..', 'public', 'downloads');
 const RELEASES_FILE = path.join(__dirname, 'releases.json');
 const ADMIN_RELEASE_KEY = process.env.ADMIN_RELEASE_KEY || 'raeflow-admin';
 
+function compareSemver(a = '1.0.0', b = '1.0.0') {
+  const pa = String(a).split('.').map((n) => parseInt(n, 10) || 0);
+  const pb = String(b).split('.').map((n) => parseInt(n, 10) || 0);
+  for (let i = 0; i < 3; i++) {
+    if ((pa[i] || 0) > (pb[i] || 0)) return 1;
+    if ((pa[i] || 0) < (pb[i] || 0)) return -1;
+  }
+  return 0;
+}
+
 function loadReleasesState() {
   try {
     if (fs.existsSync(RELEASES_FILE)) {
-      return JSON.parse(fs.readFileSync(RELEASES_FILE, 'utf8'));
+      const parsed = JSON.parse(fs.readFileSync(RELEASES_FILE, 'utf8'));
+      if (!parsed.contentManifest) {
+        parsed.contentManifest = {
+          version: '1.0.0',
+          notes: 'Initial content & theme configuration',
+          themeAccent: '#dcb4e8',
+          featuredPrompts: ['Morning', 'Romantic Hindi songs', 'Soft piano', 'Arijit Singh', '90s music'],
+          updatedAt: new Date().toISOString(),
+        };
+      }
+      if (!Array.isArray(parsed.contentManifestHistory)) parsed.contentManifestHistory = [];
+      return parsed;
     }
   } catch {}
   return {
     latestVersion: '1.0.0',
     announcement: '',
+    contentManifest: {
+      version: '1.0.0',
+      notes: 'Initial content & theme configuration',
+      themeAccent: '#dcb4e8',
+      featuredPrompts: ['Morning', 'Romantic Hindi songs', 'Soft piano', 'Arijit Singh', '90s music'],
+      updatedAt: new Date().toISOString(),
+    },
+    contentManifestHistory: [],
     ios: {
       status: 'xcode_only',
+      latestVersion: '1.0.0',
+      releaseNotes: 'Initial native iOS SwiftUI + AVAudioEngine release.',
       url: '',
       notes: 'Native iOS Xcode project (ios/App) is ready. Direct .ipa download alone cannot install on iOS; distribute via TestFlight, App Store, or an Apple-eligible marketplace.',
     },
@@ -1392,6 +1423,49 @@ function saveReleasesState(state) {
     fs.writeFileSync(RELEASES_FILE, JSON.stringify(state, null, 2));
   } catch {}
 }
+
+app.get('/api/updates/check', (req, res) => {
+  const state = loadReleasesState();
+  const platform = String(req.query.platform || 'web').toLowerCase();
+  const currentAppVersion = String(req.query.appVersion || '1.0.0').trim();
+  const currentContentVersion = String(req.query.contentVersion || '1.0.0').trim();
+
+  const latestAndroid =
+    state.releases?.find((r) => r.version === state.latestVersion) || state.releases?.[0] || null;
+  const apkExists = Boolean(
+    latestAndroid?.fileName && fs.existsSync(path.join(DOWNLOADS_DIR, path.basename(latestAndroid.fileName)))
+  );
+
+  let appUpdateAvailable = false;
+  let latestAppVersion = currentAppVersion;
+  let appReleaseNotes = '';
+
+  if (platform === 'android' && latestAndroid) {
+    latestAppVersion = state.latestVersion || latestAndroid.version;
+    appReleaseNotes = latestAndroid.releaseNotes || '';
+    appUpdateAvailable = apkExists && compareSemver(latestAppVersion, currentAppVersion) > 0;
+  } else if (platform === 'ios') {
+    latestAppVersion = state.ios?.latestVersion || '1.0.0';
+    appReleaseNotes = state.ios?.releaseNotes || state.ios?.notes || '';
+    appUpdateAvailable = compareSemver(latestAppVersion, currentAppVersion) > 0;
+  }
+
+  const manifest = state.contentManifest || { version: '1.0.0' };
+  const contentUpdateAvailable = compareSemver(manifest.version, currentContentVersion) > 0;
+
+  res.json({
+    platform,
+    currentAppVersion,
+    latestAppVersion,
+    appUpdateAvailable,
+    appReleaseNotes,
+    androidApkUrl: apkExists ? `/api/releases/download/android?version=${encodeURIComponent(latestAppVersion)}` : '',
+    iosDistribution: state.ios || {},
+    contentUpdateAvailable,
+    contentManifest: contentUpdateAvailable ? manifest : { version: manifest.version },
+    announcement: state.announcement || '',
+  });
+});
 
 app.get('/api/releases', (_req, res) => {
   const state = loadReleasesState();
@@ -1443,9 +1517,31 @@ app.post('/api/releases/admin', express.json({ limit: '60mb' }), (req, res) => {
       status: ['xcode_only', 'testflight', 'appstore', 'unavailable'].includes(payload.status)
         ? payload.status
         : state.ios.status,
+      latestVersion: String(payload.latestVersion || state.ios?.latestVersion || '1.0.0').trim(),
+      releaseNotes: String(payload.releaseNotes || state.ios?.releaseNotes || '').trim(),
       url: String(payload.url || '').trim(),
       notes: String(payload.notes || state.ios.notes).trim(),
     };
+  } else if (action === 'publish_content') {
+    const version = String(payload.version || '').trim();
+    if (!version) return res.status(400).json({ error: 'Content version is required.' });
+    state.contentManifestHistory = [
+      state.contentManifest,
+      ...(state.contentManifestHistory || []),
+    ].slice(0, 10);
+    state.contentManifest = {
+      version,
+      notes: String(payload.notes || 'Content & theme update').trim(),
+      themeAccent: String(payload.themeAccent || state.contentManifest?.themeAccent || '#dcb4e8').trim(),
+      featuredPrompts: Array.isArray(payload.featuredPrompts) && payload.featuredPrompts.length
+        ? payload.featuredPrompts
+        : state.contentManifest?.featuredPrompts || [],
+      updatedAt: new Date().toISOString(),
+    };
+  } else if (action === 'rollback_content') {
+    const prev = (state.contentManifestHistory || []).shift();
+    if (!prev) return res.status(400).json({ error: 'No previous content version available to roll back to.' });
+    state.contentManifest = prev;
   } else if (action === 'set_latest') {
     const v = String(payload.version || '').trim();
     if (v) state.latestVersion = v;

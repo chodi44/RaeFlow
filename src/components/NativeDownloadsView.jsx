@@ -22,8 +22,13 @@ export default function NativeDownloadsView({ compact = false, onOpenFullDownloa
   const [apkFileName, setApkFileName] = useState('');
   const [announcementInput, setAnnouncementInput] = useState('');
   const [iosStatus, setIosStatus] = useState('xcode_only');
+  const [iosLatestVersion, setIosLatestVersion] = useState('1.0.0');
+  const [iosReleaseNotes, setIosReleaseNotes] = useState('');
   const [iosUrl, setIosUrl] = useState('');
   const [iosNotes, setIosNotes] = useState('');
+  const [contentVersion, setContentVersion] = useState('1.0.1');
+  const [contentNotes, setContentNotes] = useState('');
+  const [contentThemeAccent, setContentThemeAccent] = useState('#dcb4e8');
 
   const loadReleases = async () => {
     try {
@@ -32,8 +37,11 @@ export default function NativeDownloadsView({ compact = false, onOpenFullDownloa
       setData(json);
       setAnnouncementInput(json.announcement || '');
       setIosStatus(json.ios?.status || 'xcode_only');
+      setIosLatestVersion(json.ios?.latestVersion || '1.0.0');
+      setIosReleaseNotes(json.ios?.releaseNotes || '');
       setIosUrl(json.ios?.url || '');
       setIosNotes(json.ios?.notes || '');
+      if (json.contentManifest?.themeAccent) setContentThemeAccent(json.contentManifest.themeAccent);
     } catch {
       // ignore
     } finally {
@@ -211,7 +219,7 @@ export default function NativeDownloadsView({ compact = false, onOpenFullDownloa
           <div
             style={{
               marginTop: 14,
-              padding: '10px 14px',
+              padding: '12px 14px',
               borderRadius: 12,
               background: 'rgba(245, 158, 11, 0.12)',
               border: '1px solid rgba(245, 158, 11, 0.35)',
@@ -219,10 +227,25 @@ export default function NativeDownloadsView({ compact = false, onOpenFullDownloa
               fontSize: 12.5,
               textAlign: 'left',
               lineHeight: 1.5,
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 8,
             }}
           >
-            <AlertTriangle size={14} style={{ verticalAlign: 'middle', marginRight: 6 }} />
-            {iosNotice}
+            <div>
+              <AlertTriangle size={14} style={{ verticalAlign: 'middle', marginRight: 6 }} />
+              {iosNotice}
+            </div>
+            {compact && onOpenFullDownloads && (
+              <button
+                type="button"
+                className="btn-secondary"
+                style={{ alignSelf: 'flex-start', padding: '5px 12px', fontSize: 12 }}
+                onClick={onOpenFullDownloads}
+              >
+                Open iOS Distribution & Release Setup
+              </button>
+            )}
           </div>
         )}
 
@@ -415,6 +438,20 @@ export default function NativeDownloadsView({ compact = false, onOpenFullDownloa
                   <option value="unavailable">Unavailable for Direct Install</option>
                 </select>
                 <input
+                  type="text"
+                  placeholder="iOS Latest Version (e.g. 1.0.1)"
+                  value={iosLatestVersion}
+                  onChange={(e) => setIosLatestVersion(e.target.value)}
+                  style={{ padding: '8px 10px', borderRadius: 8, background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.12)', color: '#fff' }}
+                />
+                <input
+                  type="text"
+                  placeholder="iOS Release Notes"
+                  value={iosReleaseNotes}
+                  onChange={(e) => setIosReleaseNotes(e.target.value)}
+                  style={{ padding: '8px 10px', borderRadius: 8, background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.12)', color: '#fff' }}
+                />
+                <input
                   type="url"
                   placeholder="TestFlight or App Store URL (when eligible)"
                   value={iosUrl}
@@ -432,10 +469,67 @@ export default function NativeDownloadsView({ compact = false, onOpenFullDownloa
                   type="button"
                   className="btn-secondary"
                   style={{ alignSelf: 'flex-start', padding: '8px 16px', fontSize: 13 }}
-                  onClick={() => sendAdminAction('update_ios', { status: iosStatus, url: iosUrl, notes: iosNotes })}
+                  onClick={() =>
+                    sendAdminAction('update_ios', {
+                      status: iosStatus,
+                      latestVersion: iosLatestVersion,
+                      releaseNotes: iosReleaseNotes,
+                      url: iosUrl,
+                      notes: iosNotes,
+                    })
+                  }
                 >
                   Save iOS Distribution
                 </button>
+              </div>
+
+              {/* Publish & Rollback Content Updates */}
+              <div style={{ padding: 14, borderRadius: 14, background: 'rgba(255,255,255,0.04)', display: 'flex', flexDirection: 'column', gap: 8 }}>
+                <div style={{ fontWeight: 700, fontSize: 13.5 }}>
+                  Remote Content Updates (Current: v{data?.contentManifest?.version || '1.0.0'})
+                </div>
+                <input
+                  type="text"
+                  placeholder="Content Version (e.g. 1.0.1)"
+                  value={contentVersion}
+                  onChange={(e) => setContentVersion(e.target.value)}
+                  style={{ padding: '8px 10px', borderRadius: 8, background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.12)', color: '#fff' }}
+                />
+                <input
+                  type="text"
+                  placeholder="Content update notes"
+                  value={contentNotes}
+                  onChange={(e) => setContentNotes(e.target.value)}
+                  style={{ padding: '8px 10px', borderRadius: 8, background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.12)', color: '#fff' }}
+                />
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 12.5 }}>
+                  <span>Theme Accent:</span>
+                  <input type="color" value={contentThemeAccent} onChange={(e) => setContentThemeAccent(e.target.value)} />
+                </div>
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    className="btn-primary"
+                    style={{ padding: '8px 16px', fontSize: 13 }}
+                    onClick={() =>
+                      sendAdminAction('publish_content', {
+                        version: contentVersion,
+                        notes: contentNotes,
+                        themeAccent: contentThemeAccent,
+                      })
+                    }
+                  >
+                    Publish Content Update
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    style={{ padding: '8px 16px', fontSize: 13 }}
+                    onClick={() => sendAdminAction('rollback_content', {})}
+                  >
+                    Roll Back Content
+                  </button>
+                </div>
               </div>
 
               {/* Publish Announcement */}
