@@ -73,13 +73,23 @@ const PORT = process.env.PORT || 3001;
 app.use(cors());
 app.use(express.json());
 
-// In-memory cache for auto-updating latest charts (60s TTL unless ?refresh=1)
+// In-memory cache for auto-updating latest charts (60s TTL) & search (3m TTL)
 const cache = {
   latest: { data: null, ts: 0 },
   genres: new Map(),
+  search: new Map(),
 };
 
 const CACHE_TTL_MS = 60 * 1000;
+const SEARCH_CACHE_TTL_MS = 3 * 60 * 1000;
+
+const USER_AGENTS = [
+  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+  'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+  'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1',
+  'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36',
+];
+const getRandomUserAgent = () => USER_AGENTS[Math.floor(Math.random() * USER_AGENTS.length)];
 
 async function fetchJson(url, timeoutMs = 8000, extraHeaders = {}) {
   const controller = new AbortController();
@@ -88,8 +98,7 @@ async function fetchJson(url, timeoutMs = 8000, extraHeaders = {}) {
     const res = await fetch(url, {
       signal: controller.signal,
       headers: {
-        'User-Agent':
-          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+        'User-Agent': getRandomUserAgent(),
         Accept: 'application/json, text/plain, */*',
         'Accept-Language': 'en-IN,en-US;q=0.9,en;q=0.8',
         ...extraHeaders,
@@ -678,32 +687,36 @@ app.get('/api/music/latest', async (req, res) => {
     return res.json({ ...cache.latest.data, cached: true });
   }
 
-  const [saavnTrendingRes, saavnNewRes, audiusRes] = await Promise.allSettled([
-    fetchSaavn('search.getResults', { q: 'trending hits 2026', p: 1, n: 24 }),
-    fetchSaavn('search.getResults', { q: 'latest bollywood english hits', p: 1, n: 20 }),
+  const [saavnHiRes, saavnEnRes, saavnPaRes, saavnTeRes, audiusRes] = await Promise.allSettled([
+    fetchSaavn('content.getTrending', { entity_type: 'song', entity_language: 'hindi' }),
+    fetchSaavn('content.getTrending', { entity_type: 'song', entity_language: 'english' }),
+    fetchSaavn('content.getTrending', { entity_type: 'song', entity_language: 'punjabi' }),
+    fetchSaavn('content.getTrending', { entity_type: 'song', entity_language: 'telugu' }),
     fetchJson('https://discoveryprovider.audius.co/v1/tracks/trending?limit=24&app_name=Mucify'),
   ]);
 
-  const saavnTrending =
-    saavnTrendingRes.status === 'fulfilled' && Array.isArray(saavnTrendingRes.value?.results)
-      ? saavnTrendingRes.value.results.map(normalizeSaavnSong).filter(Boolean)
+  const mapSaavnTrending = (r) =>
+    r.status === 'fulfilled' && Array.isArray(r.value)
+      ? r.value.map(normalizeSaavnSong).filter(Boolean)
       : [];
 
-  const saavnNew =
-    saavnNewRes.status === 'fulfilled' && Array.isArray(saavnNewRes.value?.results)
-      ? saavnNewRes.value.results.map(normalizeSaavnSong).filter(Boolean)
-      : [];
+  const saavnAll = [
+    ...mapSaavnTrending(saavnHiRes),
+    ...mapSaavnTrending(saavnEnRes),
+    ...mapSaavnTrending(saavnPaRes),
+    ...mapSaavnTrending(saavnTeRes),
+  ];
 
   const audiusTracks =
     audiusRes.status === 'fulfilled' && Array.isArray(audiusRes.value?.data)
       ? audiusRes.value.data.map(normalizeAudiusTrack).filter(Boolean)
       : [];
 
-  const fullTracks = deduplicateTracks([...saavnTrending, ...saavnNew, ...audiusTracks]).filter(
+  const fullTracks = deduplicateTracks([...saavnAll, ...audiusTracks]).filter(
     (t) => t.isFullTrack !== false
   );
-  const chartTracks = fullTracks.slice(0, 24);
-  const latestHits = fullTracks.slice(0, 20);
+  const chartTracks = fullTracks.slice(0, 30);
+  const latestHits = fullTracks.slice(0, 24);
 
   const payload = {
     updatedAt: new Date().toISOString(),
@@ -711,7 +724,7 @@ app.get('/api/music/latest', async (req, res) => {
     fullTracks,
     latestHits,
     sources: {
-      saavn: saavnTrendingRes.status === 'fulfilled' || saavnNewRes.status === 'fulfilled',
+      saavn: saavnAll.length > 0,
       deezer: false,
       audius: audiusRes.status === 'fulfilled',
       itunes: false,
@@ -810,6 +823,11 @@ app.get('/api/music/search', async (req, res) => {
   if (!q) {
     return res.json({ query: '', tracks: [] });
   }
+  const cacheKey = `${q.toLowerCase()}:${quality}`;
+  const cached = cache.search.get(cacheKey);
+  if (cached && Date.now() - cached.ts < SEARCH_CACHE_TTL_MS) {
+    return res.json({ query: q, tracks: cached.tracks, cached: true });
+  }
   const encoded = encodeURIComponent(q);
 
   const [saavnRes, autoRes, audiusRes, archiveRes] = await Promise.allSettled([
@@ -846,6 +864,7 @@ app.get('/api/music/search', async (req, res) => {
     (a, b) => scoreTrackRelevance(b, q) - scoreTrackRelevance(a, q)
   );
 
+  cache.search.set(cacheKey, { tracks, ts: Date.now() });
   res.json({ query: q, tracks });
 });
 
