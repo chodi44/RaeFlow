@@ -700,12 +700,13 @@ export default function LiveRooms({
         </div>
       </div>
 
-      {/* Room Tabs: Chat | Requests & Voting | Guests */}
-      <div style={{ display: 'flex', gap: 8 }}>
+      {/* Room Tabs: Chat | Requests & Voting | Listeners | Host Studio */}
+      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
         {[
           { id: 'chat', label: 'Live Chat' },
-          { id: 'requests', label: `Song Requests (${activeRoom.requests.length})` },
-          { id: 'guests', label: `Guests (${activeRoom.members.length})` },
+          { id: 'requests', label: `Queue & Requests (${activeRoom.requests.length})` },
+          { id: 'guests', label: `Listeners (${activeRoom.members.length})` },
+          ...(isAdmin ? [{ id: 'studio', label: 'Host Studio' }] : []),
         ].map((t) => (
           <button
             key={t.id}
@@ -883,9 +884,12 @@ export default function LiveRooms({
                   <span style={{ fontSize: 20 }}>{m.avatar}</span>
                   <div>
                     <div style={{ fontWeight: 600, fontSize: 13.5 }}>{m.name}</div>
-                    <div style={{ fontSize: 11, color: 'rgba(255,255,255,0.55)' }}>
-                      {m.id === activeRoom.adminId ? 'Admin' : m.id === activeRoom.musicianId ? 'Musician' : 'Guest'} • {m.dance}
-                      {muted ? ' • Muted' : ''}
+                    <div style={{ fontSize: 11, color: 'rgba(255,255,255,0.6)' }}>
+                      {m.id === activeRoom.adminId ? 'Host' : m.id === activeRoom.musicianId ? 'DJ' : 'Listener'} •{' '}
+                      <span style={{ color: m.status === 'Sound off' ? '#fca5a5' : m.status === 'Buffering' ? '#fcd34d' : '#6ee7b7' }}>
+                        {m.status || 'Listening'}
+                      </span>
+                      {muted ? ' • Chat Muted' : ''}
                     </div>
                   </div>
                 </div>
@@ -917,6 +921,60 @@ export default function LiveRooms({
               </div>
             );
           })}
+        </div>
+      )}
+
+      {tab === 'studio' && isAdmin && (
+        <div style={{ padding: 16, borderRadius: 18, background: 'var(--glass-bg)', border: '1px solid var(--glass-border)', display: 'flex', flexDirection: 'column', gap: 14 }}>
+          <div style={{ fontSize: 13, fontWeight: 700, color: '#dcb4e8', textTransform: 'uppercase', letterSpacing: '0.06em' }}>
+            Host Studio Controls
+          </div>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <button type="button" className="btn-primary" onClick={() => sendAction('toggle_play')}>
+              {activeRoom.playback?.isPlaying ? 'Pause for Everyone' : 'Play for Everyone'}
+            </button>
+            <button type="button" className="btn-secondary" onClick={() => sendAction('seek_track', { positionSec: 0 })}>
+              Restart Track
+            </button>
+            <button type="button" className="btn-secondary" onClick={() => sendAction('toggle_chat')}>
+              Chat: {activeRoom.chatEnabled !== false ? 'Enabled' : 'Disabled'}
+            </button>
+          </div>
+          <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-muted)' }}>
+            Transfer Host or Assign Guest DJ
+          </div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+            {activeRoom.members
+              .filter((m) => m.id !== memberId)
+              .map((m) => (
+                <div key={m.id} className="sheet-item" style={{ cursor: 'default' }}>
+                  <span>{m.avatar} {m.name}</span>
+                  <div style={{ display: 'flex', gap: 6 }}>
+                    <button
+                      type="button"
+                      className="btn-secondary"
+                      style={{ padding: '4px 10px', fontSize: 11.5 }}
+                      onClick={() => sendAction('set_musician', { targetId: m.id })}
+                    >
+                      {activeRoom.musicianId === m.id ? 'DJ ✓' : 'Make DJ'}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn-secondary"
+                      style={{ padding: '4px 10px', fontSize: 11.5 }}
+                      onClick={() => sendAction('transfer_host', { targetId: m.id })}
+                    >
+                      Make Host
+                    </button>
+                  </div>
+                </div>
+              ))}
+            {activeRoom.members.length <= 1 && (
+              <div style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>
+                Invite listeners with the QR code or room code to assign DJs or transfer host.
+              </div>
+            )}
+          </div>
         </div>
       )}
 

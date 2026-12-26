@@ -192,11 +192,18 @@ export default function FullPlayer({
                 Song
               </button>
               <button
+                className={`filter-pill ${tab === 'vinyl' ? 'active' : ''}`}
+                style={{ height: 32, padding: '0 12px', fontSize: 12, display: 'inline-flex', alignItems: 'center' }}
+                onClick={() => setTab('vinyl')}
+              >
+                Vinyl
+              </button>
+              <button
                 className={`filter-pill ${tab === 'wave' ? 'active' : ''}`}
                 style={{ height: 32, padding: '0 12px', fontSize: 12, display: 'inline-flex', alignItems: 'center' }}
                 onClick={() => setTab('wave')}
               >
-                Hi-Fi Wave
+                Wave
               </button>
               <button
                 className={`filter-pill ${tab === 'queue' ? 'active' : ''}`}
@@ -258,6 +265,31 @@ export default function FullPlayer({
                     <Music size={64} color="#f5f3f8" />
                   </motion.div>
                 )
+              ) : tab === 'vinyl' ? (
+                <div className={`vinyl-disc fp-art ${isPlaying ? 'spinning' : ''}`}>
+                  {currentTrack.coverXl || currentTrack.cover ? (
+                    <img
+                      src={currentTrack.coverXl || currentTrack.cover}
+                      alt={currentTrack.title}
+                      onError={(e) => {
+                        e.currentTarget.src = fallbackCover;
+                      }}
+                      className="vinyl-label"
+                    />
+                  ) : (
+                    <div
+                      className="vinyl-label"
+                      style={{
+                        background: 'linear-gradient(135deg, #dcb4e8, #93c5fd)',
+                        display: 'grid',
+                        placeItems: 'center',
+                      }}
+                    >
+                      <Music size={34} color="#06070f" />
+                    </div>
+                  )}
+                  <div className="vinyl-spindle" />
+                </div>
               ) : tab === 'wave' ? (
                 <div style={{ width: '100%' }}>
                   <VisualizerCanvas isPlaying={isPlaying} height={190} />

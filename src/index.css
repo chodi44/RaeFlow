@@ -1535,3 +1535,47 @@ body,
     border-radius: 20px;
   }
 }
+
+/* Studio Vinyl Record Player */
+@keyframes vinylSpin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+.vinyl-disc {
+  position: relative;
+  border-radius: 50%;
+  background:
+    radial-gradient(circle, transparent 28%, rgba(255,255,255,0.06) 29%, transparent 30%),
+    radial-gradient(circle, transparent 42%, rgba(255,255,255,0.05) 43%, transparent 44%),
+    radial-gradient(circle, transparent 58%, rgba(255,255,255,0.05) 59%, transparent 60%),
+    radial-gradient(circle, transparent 74%, rgba(255,255,255,0.06) 75%, transparent 76%),
+    repeating-radial-gradient(circle at center, #11101b 0px, #11101b 2px, #191828 3px, #11101b 4px);
+  box-shadow: 0 20px 55px rgba(0, 0, 0, 0.7), inset 0 0 0 1px rgba(220, 180, 232, 0.22);
+  display: grid;
+  place-items: center;
+  animation: vinylSpin 10s linear infinite;
+  animation-play-state: paused;
+}
+
+.vinyl-disc.spinning {
+  animation-play-state: running;
+}
+
+.vinyl-label {
+  width: 44%;
+  height: 44%;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 2px solid rgba(220, 180, 232, 0.4);
+  box-shadow: 0 0 18px rgba(0, 0, 0, 0.65);
+}
+
+.vinyl-spindle {
+  position: absolute;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #06070f;
+  border: 2px solid rgba(220, 180, 232, 0.6);
+}

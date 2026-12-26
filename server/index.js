@@ -439,6 +439,7 @@ function serializeRoom(room) {
     mood: room.mood || 'Hyped',
     queueMode: room.queueMode || 'democratic',
     maxParticipants: room.maxParticipants || 50,
+    chatEnabled: room.chatEnabled !== false,
     playback: room.playback,
     members: Array.from(room.members.values()),
     messages: room.messages.slice(-50),
@@ -486,6 +487,7 @@ app.post('/api/rooms', (req, res) => {
     mood: String(mood || (roomType === 'lovers' ? 'Romantic' : 'Hyped')).slice(0, 24),
     queueMode: 'democratic',
     maxParticipants: 50,
+    chatEnabled: true,
     playback: null,
     members: new Map([
       [
@@ -495,6 +497,7 @@ app.post('/api/rooms', (req, res) => {
           name: String(memberName || 'Host').slice(0, 24),
           avatar: avatar || '🎧',
           dance: 'jump',
+          status: 'Listening',
           lastSeen: Date.now(),
         },
       ],
@@ -539,6 +542,7 @@ app.post('/api/rooms/join', (req, res) => {
     name: String(memberName || existing?.name || 'Guest').slice(0, 24),
     avatar: avatar || existing?.avatar || '🕺',
     dance: existing?.dance || 'sway',
+    status: existing?.status || 'Listening',
     lastSeen: Date.now(),
   });
   res.json({ room: serializeRoom(target) });
@@ -637,12 +641,35 @@ app.post('/api/rooms/:id/action', (req, res) => {
         room.queueMode = payload.queueMode;
       }
       break;
+    case 'set_status':
+      if (room.members.has(memberId) && ['Listening', 'Buffering', 'Sound off'].includes(payload?.status)) {
+        room.members.get(memberId).status = payload.status;
+      }
+      break;
+    case 'toggle_chat':
+      if (!isAdmin) return res.status(403).json({ error: 'Admin only' });
+      room.chatEnabled = room.chatEnabled === false;
+      break;
+    case 'transfer_host':
+      if (!isAdmin) return res.status(403).json({ error: 'Admin only' });
+      if (payload?.targetId && room.members.has(payload.targetId)) {
+        room.adminId = payload.targetId;
+        room.musicianId = payload.targetId;
+      }
+      break;
+    case 'reject_request':
+      if (!isAdmin) return res.status(403).json({ error: 'Admin only' });
+      if (payload?.requestId) {
+        room.requests = room.requests.filter((r) => r.id !== payload.requestId);
+      }
+      break;
     case 'set_dance':
       if (room.members.has(memberId) && ['jump', 'sway', 'spin', 'chill'].includes(payload?.dance)) {
         room.members.get(memberId).dance = payload.dance;
       }
       break;
     case 'chat':
+      if (room.chatEnabled === false && !isAdmin) return res.status(403).json({ error: 'Host disabled chat' });
       if (room.mutedIds.has(memberId)) return res.status(403).json({ error: 'You are muted' });
       if (payload?.text && String(payload.text).trim()) {
         const sender = room.members.get(memberId)?.name || 'Guest';
