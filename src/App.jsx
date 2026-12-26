@@ -1740,7 +1740,7 @@ export default function App() {
               }}
             >
               <div style={{ fontSize: 12, textTransform: 'uppercase', letterSpacing: '0.1em', color: '#dcb4e8', fontWeight: 700, marginBottom: 8 }}>
-                Personalize Tidewave
+                Personalize RaeFlow
               </div>
               <h1 style={{ margin: '0 0 8px', fontSize: 28, fontWeight: 800 }}>
                 Pick artists you like
@@ -1939,7 +1939,7 @@ export default function App() {
 
           <div style={{ position: 'relative', zIndex: 5, maxWidth: 540, width: '100%', margin: '0 auto', padding: 20, borderRadius: 22, background: 'rgba(10,11,20,0.6)', backdropFilter: 'blur(22px)', border: '1px solid rgba(220,180,232,0.22)' }}>
             <div style={{ textAlign: 'center', marginBottom: 12 }}>
-              <div style={{ fontWeight: 700, fontSize: 18 }}>{currentTrack?.title || 'Tidewave Visualizer'}</div>
+              <div style={{ fontWeight: 700, fontSize: 18 }}>{currentTrack?.title || 'RaeFlow Visualizer'}</div>
               <div style={{ fontSize: 13, color: 'rgba(255,255,255,0.68)' }}>{currentTrack?.artist || 'Select a track to react with the waves'}</div>
             </div>
             <div className="progress-row" style={{ maxWidth: '100%', marginBottom: 12 }}>
@@ -1979,11 +1979,11 @@ export default function App() {
         {/* SIDEBAR */}
         <aside className="sidebar">
           <div className="brand-row">
-            <div className="brand-logo" style={{ cursor: 'pointer' }} onClick={() => setShowLanding(true)} title="Back to Tidewave Landing">
+            <div className="brand-logo" style={{ cursor: 'pointer' }} onClick={() => setShowLanding(true)} title="Back to RaeFlow Landing">
               <div className="brand-icon">
                 <Disc3 size={20} />
               </div>
-              <span>Tidewave</span>
+              <span>RaeFlow</span>
             </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
               <span className="hifi-pill">HI-RES</span>
@@ -2530,7 +2530,7 @@ export default function App() {
                       a.tracks.map((t, idx) => ({
                         id: `tw-${a.id}-${idx}`,
                         title: t.title,
-                        artist: a.artist || 'Tidewave',
+                        artist: a.artist || 'RaeFlow',
                         album: a.title,
                         mood: a.mood,
                         isFullTrack: true,
@@ -2599,7 +2599,7 @@ export default function App() {
                                       {highlightMatch(alb.title, searchQuery)}
                                     </div>
                                     <div style={{ fontSize: 12.5, color: 'var(--text-muted)', marginBottom: 10 }}>
-                                      {highlightMatch(alb.artist || 'Tidewave', searchQuery)} • {alb.tracks.length} songs
+                                      {highlightMatch(alb.artist || 'RaeFlow', searchQuery)} • {alb.tracks.length} songs
                                     </div>
                                     <button
                                       type="button"
