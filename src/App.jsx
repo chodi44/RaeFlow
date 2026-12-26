@@ -4460,7 +4460,6 @@ export default function App() {
       listener = await CapApp.addListener('backButton', () => {
         if (pendingUpdateInfo) return setPendingUpdateInfo(null);
         if (showQualitySheet) return setShowQualitySheet(false);
-        if (addToPlaylistTrack) return setAddToPlaylistTrack(null);
         if (showQueueSheet) return setShowQueueSheet(false);
         if (showHiFiDrawer) return setShowHiFiDrawer(false);
         if (showLyricsDrawer) return setShowLyricsDrawer(false);
@@ -4498,7 +4497,6 @@ export default function App() {
   }, [
     pendingUpdateInfo,
     showQualitySheet,
-    addToPlaylistTrack,
     showQueueSheet,
     showHiFiDrawer,
     showLyricsDrawer,
