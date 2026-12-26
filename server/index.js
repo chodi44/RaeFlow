@@ -137,6 +137,19 @@ function decryptSaavnUrl(encryptedMediaUrl, quality = 'high') {
 }
 
 async function fetchSaavn(endpoint, params = {}) {
+  const proxyBase = String(process.env.SAAVN_PROXY_URL || '').trim();
+  if (proxyBase) {
+    try {
+      const pUrl = new URL(proxyBase);
+      pUrl.searchParams.set('__call', endpoint);
+      for (const [k, v] of Object.entries(params)) {
+        pUrl.searchParams.set(k, String(v));
+      }
+      return await fetchJson(pUrl.toString(), 8000);
+    } catch {
+      // Fallback to direct JioSaavn if proxy fails
+    }
+  }
   const url = new URL('https://www.jiosaavn.com/api.php');
   url.searchParams.set('__call', endpoint);
   url.searchParams.set('_format', 'json');
