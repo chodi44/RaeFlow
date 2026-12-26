@@ -70,7 +70,13 @@ const MASTERS_DIR = path.resolve(__dirname, '../masters');
 const app = express();
 const PORT = process.env.PORT || 3001;
 
-app.use(cors());
+app.use(
+  cors({
+    origin: true,
+    credentials: true,
+    exposedHeaders: ['set-auth-jwt', 'set-auth-token'],
+  })
+);
 app.use(express.json());
 
 // In-memory cache for auto-updating latest charts (60s TTL) & search (3m TTL)
