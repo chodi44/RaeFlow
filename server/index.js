@@ -407,15 +407,21 @@ app.get('/api/auth/mobile-callback', (req, res) => {
   <script>
     (async function(){
       var params = new URLSearchParams(window.location.search);
+      var sv = params.get('session_verifier') || params.get('neon_auth_session_verifier') || '';
       try {
-        var sr = await fetch(${JSON.stringify(NEON_AUTH_BASE)} + '/get-session', { credentials: 'include' });
-        var sd = await sr.json();
-        var tr = await fetch(${JSON.stringify(NEON_AUTH_BASE)} + '/token', { credentials: 'include' });
-        var td = tr.ok ? await tr.json() : {};
-        if (td && td.token) {
+        var qsGet = sv ? '?session_verifier=' + encodeURIComponent(sv) : '';
+        var sr = await fetch('/api/neon-auth/get-session' + qsGet, { credentials: 'include' });
+        var sd = sr.ok ? await sr.json() : null;
+        var jwt = sr.headers.get('set-auth-jwt') || '';
+        if (!jwt) {
+          var tr = await fetch('/api/neon-auth/token' + qsGet, { credentials: 'include' });
+          var td = tr.ok ? await tr.json() : {};
+          jwt = (td && td.token) || '';
+        }
+        if (jwt) {
           var dr = await fetch(${JSON.stringify(origin)} + '/api/auth/device-token', {
             method: 'POST',
-            headers: { 'Authorization': 'Bearer ' + td.token }
+            headers: { 'Authorization': 'Bearer ' + jwt }
           });
           var dd = dr.ok ? await dr.json() : null;
           if (dd && dd.deviceToken) params.set('token', dd.deviceToken);
