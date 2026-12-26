@@ -58,6 +58,22 @@ export default function NativeDownloadsView({ compact = false, onOpenFullDownloa
     data?.releases?.[0] ||
     null;
 
+  const userTimeZone = (() => {
+    try {
+      return Intl.DateTimeFormat().resolvedOptions().timeZone || '';
+    } catch {
+      return '';
+    }
+  })();
+  const isLikelyEuRegion = userTimeZone.startsWith('Europe/') && !userTimeZone.includes('London') && !userTimeZone.includes('Moscow');
+  const iosHasUrl = Boolean(data?.ios?.url);
+  const effectiveIosStatus = data?.ios?.status || 'xcode_only';
+  const iosDirectInstallSupported =
+    iosHasUrl &&
+    (effectiveIosStatus === 'testflight' ||
+      effectiveIosStatus === 'appstore' ||
+      (effectiveIosStatus === 'web_distribution' && isLikelyEuRegion));
+
   const handleAndroidDownload = () => {
     if (!latestRelease?.hasApk) return;
     window.location.href = `/api/releases/download/android?version=${encodeURIComponent(latestRelease.version)}`;
@@ -200,7 +216,7 @@ export default function NativeDownloadsView({ compact = false, onOpenFullDownloa
             </div>
           )}
 
-          {['testflight', 'appstore', 'web_distribution'].includes(data?.ios?.status) && data?.ios?.url ? (
+          {iosDirectInstallSupported ? (
             <>
               <button
                 type="button"
@@ -211,11 +227,11 @@ export default function NativeDownloadsView({ compact = false, onOpenFullDownloa
                 <Smartphone size={16} /> Install on iPhone
               </button>
               <div style={{ fontSize: 11.5, color: 'rgba(245,243,248,0.68)' }}>
-                {data.ios.status === 'testflight'
-                  ? 'Available via Apple TestFlight'
-                  : data.ios.status === 'appstore'
-                    ? 'Available on the Apple App Store'
-                    : 'Available via Apple-Notarized Web Distribution (EU eligible devices)'}
+                {effectiveIosStatus === 'testflight'
+                  ? 'Available worldwide via Apple TestFlight'
+                  : effectiveIosStatus === 'appstore'
+                    ? 'Available worldwide on the Apple App Store'
+                    : `Available in your region (${userTimeZone || 'EU'}) via Apple-Notarized Web Distribution (iOS 17.4+)`}
               </div>
             </>
           ) : (
@@ -231,7 +247,10 @@ export default function NativeDownloadsView({ compact = false, onOpenFullDownloa
                 lineHeight: 1.5,
               }}
             >
-              <strong>iPhone & iPad (iOS):</strong> Direct website installation is only available where Apple Web Distribution eligibility (EU organization, 2+ yr standing, 1M+ EU installs, notarized build) is met. Use <strong>TestFlight</strong>, the <strong>App Store</strong>, or build <code style={{ color: '#fff' }}>ios/App</code> with <strong>Xcode on Mac</strong>.
+              <strong>iPhone & iPad (iOS) Availability{userTimeZone ? ` (${userTimeZone})` : ''}:</strong>{' '}
+              {effectiveIosStatus === 'web_distribution' && !isLikelyEuRegion
+                ? 'Apple Web Distribution is restricted to iPhones physically located in the European Union (iOS 17.4+). Your current region is outside the EU — use TestFlight or the App Store instead.'
+                : 'Direct website installation requires Apple Web Distribution eligibility (EU-registered Apple Developer Organization, 2+ yr good standing, 1M+ EU installs, and an Apple-notarized build). Use TestFlight, the App Store, or build ios/App in Xcode on Mac.'}
             </div>
           )}
         </div>
