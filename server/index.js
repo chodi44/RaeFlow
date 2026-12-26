@@ -143,12 +143,14 @@ async function fetchSaavn(endpoint, params = {}) {
   url.searchParams.set('_marker', '0');
   url.searchParams.set('api_version', '4');
   url.searchParams.set('ctx', 'web6dot0');
+  url.searchParams.set('cc', 'in');
   for (const [k, v] of Object.entries(params)) {
     url.searchParams.set(k, String(v));
   }
   return fetchJson(url.toString(), 8000, {
     Referer: 'https://www.jiosaavn.com/',
     Origin: 'https://www.jiosaavn.com',
+    Cookie: 'CT=IN; L=hindi%2Cenglish',
   });
 }
 
@@ -857,6 +859,18 @@ app.get('/api/music/search', async (req, res) => {
   }
   if (archiveRes.status === 'fulfilled' && Array.isArray(archiveRes.value)) {
     rawTracks.push(...archiveRes.value);
+  }
+  // If multi-word query returned 0 tracks (e.g. strict regional index on cloud IP), retry first keyword + fallback mirror
+  if (rawTracks.length === 0) {
+    const firstWord = q.split(/\s+/)[0];
+    if (firstWord && firstWord.toLowerCase() !== q.toLowerCase()) {
+      try {
+        const broad = await fetchSaavn('search.getResults', { q: firstWord, p: 1, n: 24 });
+        if (Array.isArray(broad?.results)) {
+          rawTracks.push(...broad.results.map((s) => normalizeSaavnSong(s, quality)).filter(Boolean));
+        }
+      } catch {}
+    }
   }
 
   // Strictly full-length tracks only (no 30s half-song previews)
