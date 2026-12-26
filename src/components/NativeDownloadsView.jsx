@@ -65,13 +65,13 @@ export default function NativeDownloadsView({ compact = false, onOpenFullDownloa
 
   const handleIosInstall = () => {
     const ios = data?.ios || {};
-    if ((ios.status === 'testflight' || ios.status === 'appstore') && ios.url) {
+    if (['testflight', 'appstore', 'web_distribution'].includes(ios.status) && ios.url) {
       window.open(ios.url, '_blank', 'noopener,noreferrer');
       return;
     }
     setIosNotice(
       ios.notes ||
-        'Native iOS Xcode project (ios/App) is included in the repository. Direct .ipa download alone cannot install on iPhone/iPad; installation requires Apple TestFlight, the App Store, or an Apple-eligible marketplace.'
+        'Native iOS Xcode project (ios/App) is included in the repository. Direct .ipa download alone cannot install on iPhone/iPad; installation requires Apple TestFlight, the App Store, or Apple-notarized Web Distribution (EU).'
     );
   };
 
@@ -200,19 +200,40 @@ export default function NativeDownloadsView({ compact = false, onOpenFullDownloa
             </div>
           )}
 
-          <button
-            type="button"
-            className="btn-secondary"
-            onClick={handleIosInstall}
-            style={{ minHeight: 48, justifyContent: 'center', fontSize: 14 }}
-          >
-            <Smartphone size={16} /> Install for iPhone & iPad
-          </button>
-          <div style={{ fontSize: 11.5, color: 'rgba(245,243,248,0.58)' }}>
-            {data?.ios?.status === 'testflight' || data?.ios?.status === 'appstore'
-              ? 'Available via Apple-supported distribution'
-              : 'Available where Apple-supported distribution is configured'}
-          </div>
+          {['testflight', 'appstore', 'web_distribution'].includes(data?.ios?.status) && data?.ios?.url ? (
+            <>
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={handleIosInstall}
+                style={{ minHeight: 48, justifyContent: 'center', fontSize: 14 }}
+              >
+                <Smartphone size={16} /> Install on iPhone
+              </button>
+              <div style={{ fontSize: 11.5, color: 'rgba(245,243,248,0.68)' }}>
+                {data.ios.status === 'testflight'
+                  ? 'Available via Apple TestFlight'
+                  : data.ios.status === 'appstore'
+                    ? 'Available on the Apple App Store'
+                    : 'Available via Apple-Notarized Web Distribution (EU eligible devices)'}
+              </div>
+            </>
+          ) : (
+            <div
+              style={{
+                padding: '12px 14px',
+                borderRadius: 14,
+                background: 'rgba(245, 158, 11, 0.1)',
+                border: '1px solid rgba(245, 158, 11, 0.28)',
+                fontSize: 12.5,
+                color: '#fde68a',
+                textAlign: 'left',
+                lineHeight: 1.5,
+              }}
+            >
+              <strong>iPhone & iPad (iOS):</strong> Direct website installation is only available where Apple Web Distribution eligibility (EU organization, 2+ yr standing, 1M+ EU installs, notarized build) is met. Use <strong>TestFlight</strong>, the <strong>App Store</strong>, or build <code style={{ color: '#fff' }}>ios/App</code> with <strong>Xcode on Mac</strong>.
+            </div>
+          )}
         </div>
 
         {iosNotice && (
@@ -435,6 +456,7 @@ export default function NativeDownloadsView({ compact = false, onOpenFullDownloa
                   <option value="xcode_only">Xcode Project Ready (Requires macOS Signing)</option>
                   <option value="testflight">Apple TestFlight Link Available</option>
                   <option value="appstore">Apple App Store Link Available</option>
+                  <option value="web_distribution">Apple Web Distribution (EU Notarized)</option>
                   <option value="unavailable">Unavailable for Direct Install</option>
                 </select>
                 <input

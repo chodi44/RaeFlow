@@ -1514,7 +1514,7 @@ app.post('/api/releases/admin', express.json({ limit: '60mb' }), (req, res) => {
     state.announcement = String(payload.announcement || '').trim();
   } else if (action === 'update_ios') {
     state.ios = {
-      status: ['xcode_only', 'testflight', 'appstore', 'unavailable'].includes(payload.status)
+      status: ['xcode_only', 'testflight', 'appstore', 'web_distribution', 'unavailable'].includes(payload.status)
         ? payload.status
         : state.ios.status,
       latestVersion: String(payload.latestVersion || state.ios?.latestVersion || '1.0.0').trim(),

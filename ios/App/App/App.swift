@@ -609,6 +609,53 @@ final class NativeGoogleAuthManager: NSObject, ObservableObject, ASWebAuthentica
     }
 }
 
+// MARK: - In-App Update & Content Checker
+
+struct RFUpdateCheckResponse: Codable {
+    struct IosDist: Codable {
+        let status: String?
+        let url: String?
+        let notes: String?
+    }
+    struct ContentManifest: Codable {
+        let version: String?
+        let notes: String?
+        let themeAccent: String?
+    }
+    let currentAppVersion: String?
+    let latestAppVersion: String?
+    let appUpdateAvailable: Bool?
+    let appReleaseNotes: String?
+    let iosDistribution: IosDist?
+    let contentUpdateAvailable: Bool?
+    let contentManifest: ContentManifest?
+}
+
+final class UpdateCheckerManager: ObservableObject {
+    @Published var availableUpdate: RFUpdateCheckResponse?
+    @Published var showUpdateSheet = false
+    @AppStorage("raeflow_auto_content_update") var autoContentUpdate = true
+    @AppStorage("raeflow_content_version") var contentVersion = "1.0.0"
+
+    func checkForUpdates() async {
+        let appVer = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "1.0.0"
+        guard let url = URL(string: "\(RFApi.baseURL)/api/updates/check?platform=ios&appVersion=\(appVer)&contentVersion=\(contentVersion)") else { return }
+        do {
+            let (data, _) = try await URLSession.shared.data(from: url)
+            let decoded = try JSONDecoder().decode(RFUpdateCheckResponse.self, from: data)
+            await MainActor.run {
+                if decoded.contentUpdateAvailable == true, autoContentUpdate, let newVer = decoded.contentManifest?.version {
+                    self.contentVersion = newVer
+                }
+                if decoded.appUpdateAvailable == true {
+                    self.availableUpdate = decoded
+                    self.showUpdateSheet = true
+                }
+            }
+        } catch {}
+    }
+}
+
 // MARK: - Live Room Sync Manager
 
 final class RoomSyncManager: ObservableObject {
@@ -773,6 +820,7 @@ struct MainStudioRootView: View {
     @EnvironmentObject var roomSync: RoomSyncManager
     @Environment(\.horizontalSizeClass) var hSize
 
+    @StateObject private var updater = UpdateCheckerManager()
     @State private var tab: Int = 0
     @State private var homeTracks: [RFTrack] = []
     @State private var showFullPlayer = false
@@ -820,7 +868,8 @@ struct MainStudioRootView: View {
         }
         .background(Color(red: 0.024, green: 0.027, blue: 0.059).ignoresSafeArea())
         .task {
-            // Immediate UI mount; asynchronous background catalog fetch
+            // Immediate UI mount; asynchronous background catalog fetch & update check
+            Task { await updater.checkForUpdates() }
             homeTracks = await RFApi.fetchLatest()
             audio.onTrackChangedByUser = { track in
                 if roomSync.isHostOrDJ, let rid = roomSync.activeRoom?.id {
@@ -850,6 +899,33 @@ struct MainStudioRootView: View {
                 QueueSidebarView()
                     .navigationTitle("Queue & Up Next")
                     .navigationBarTitleDisplayMode(.inline)
+            }
+        }
+        .sheet(isPresented: $updater.showUpdateSheet) {
+            if let upd = updater.availableUpdate {
+                VStack(spacing: 16) {
+                    Text("RAEFLOW").font(.caption.bold()).tracking(2).foregroundStyle(Color(red: 0.86, green: 0.71, blue: 0.91))
+                    Text("Update Available").font(.title2.bold())
+                    Text("\(upd.currentAppVersion ?? "1.0.0") → \(upd.latestAppVersion ?? "1.1.0")")
+                        .font(.subheadline.bold())
+                        .padding(.horizontal, 14).padding(.vertical, 6)
+                        .background(Color.purple.opacity(0.2), in: Capsule())
+                    if let notes = upd.appReleaseNotes, !notes.isEmpty {
+                        Text(notes).font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                    }
+                    if let urlStr = upd.iosDistribution?.url, let url = URL(string: urlStr), !urlStr.isEmpty {
+                        Link("Update via Apple Distribution", destination: url)
+                            .buttonStyle(.borderedProminent)
+                    } else {
+                        Text("Updates are distributed via TestFlight or the App Store.")
+                            .font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                    }
+                    Toggle("Automatic Content Updates", isOn: $updater.autoContentUpdate)
+                        .padding(.top, 8)
+                    Button("Later") { updater.showUpdateSheet = false }
+                        .buttonStyle(.bordered)
+                }
+                .padding(24)
             }
         }
     }
