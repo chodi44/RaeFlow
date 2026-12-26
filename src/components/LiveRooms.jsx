@@ -60,6 +60,7 @@ export default function LiveRooms({
   currentTrack,
   onSyncRoomTrack,
   onSyncRoomPlayback,
+  onRoomMembershipChange,
   audioBandsRef,
   initialRoomCode = '',
 }) {
@@ -93,6 +94,16 @@ export default function LiveRooms({
       setRooms(data.rooms || []);
     } catch {}
   };
+
+  useEffect(() => {
+    if (typeof onRoomMembershipChange === 'function') {
+      const me = activeRoom?.members?.find((m) => m.id === memberId);
+      const isHostOrDj = Boolean(
+        activeRoom && (activeRoom.adminId === memberId || activeRoom.musicianId === memberId || me?.role === 'host' || me?.role === 'dj')
+      );
+      onRoomMembershipChange(activeRoom?.id ? { roomId: activeRoom.id, isHostOrDj } : null);
+    }
+  }, [activeRoom?.id, activeRoom?.adminId, activeRoom?.musicianId, activeRoom?.members, memberId, onRoomMembershipChange]);
 
   useEffect(() => {
     if (activeRoom) return;

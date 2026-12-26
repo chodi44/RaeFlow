@@ -200,6 +200,8 @@ function normalizeSaavnSong(s, quality = 'high') {
     sampleRate: 44100,
     bitDepth: null,
     source: 'RaeFlow',
+    language: s.language || s.more_info?.language || '',
+    genre: s.more_info?.genre || '',
     qualityLabel: quality === 'data_saver' ? '96k AAC • SAVER' : is320 ? '320k AAC • FULL' : '160k AAC • FULL',
     releaseDate: s.more_info?.release_date || s.year || '',
     explicit: s.explicit_content === '1',
@@ -823,10 +825,53 @@ app.get('/api/music/latest', async (req, res) => {
   res.json({ ...payload, cached: false });
 });
 
+function parseUniversalQuery(rawQuery) {
+  const q = String(rawQuery || '').trim();
+  const lower = q.toLowerCase();
+  const stopWords = new Set(['songs', 'song', 'music', 'tracks', 'track', 'playlist', 'playlists', 'play', 'me', 'some', 'best', 'top', 'hits', 'for', 'the', 'a', 'an', 'of', 'and', 'with']);
+  const tokens = lower.split(/\s+/).filter((w) => w && !stopWords.has(w));
+
+  const moodMap = {
+    morning: 'morning peaceful acoustic',
+    romantic: 'romantic love',
+    night: 'late night chill lofi',
+    relaxing: 'relaxing chill acoustic',
+    sleep: 'calm ambient sleep',
+    piano: 'soft piano instrumental',
+    workout: 'workout gym bass',
+    gym: 'workout energy bass',
+    bass: 'bass boost edm hiphop',
+    party: 'party dance',
+    sad: 'sad emotional',
+    lofi: 'lofi chill beats',
+    focus: 'focus instrumental study',
+    '90s': '90s classic retro',
+    '80s': '80s retro classic',
+    '2000s': '2000s hits',
+  };
+
+  let expanded = tokens.join(' ');
+  for (const [key, expansion] of Object.entries(moodMap)) {
+    if (lower.includes(key) && tokens.length >= 2) {
+      expanded = `${tokens.join(' ')} ${expansion.split(' ')[0]}`.trim();
+      break;
+    }
+  }
+  return {
+    raw: q,
+    cleaned: tokens.join(' ') || q,
+    expanded: expanded !== lower ? expanded : '',
+    tokens,
+  };
+}
+
 function scoreTrackRelevance(track, query) {
   const q = query.toLowerCase().trim();
   const title = (track.title || '').toLowerCase();
   const artist = (track.artist || '').toLowerCase();
+  const album = (track.album || '').toLowerCase();
+  const genre = (track.genre || '').toLowerCase();
+  const language = (track.language || '').toLowerCase();
   let score = 0;
 
   if (title === q) score += 100;
@@ -836,6 +881,18 @@ function scoreTrackRelevance(track, query) {
   if (artist === q) score += 80;
   else if (artist.startsWith(q)) score += 50;
   else if (artist.includes(q)) score += 30;
+
+  if (album.includes(q)) score += 24;
+  if (genre.includes(q) || language.includes(q)) score += 20;
+
+  // Multi-word natural language token matching
+  const words = q.split(/\s+/).filter((w) => w.length > 2);
+  if (words.length > 1) {
+    const hay = `${title} ${artist} ${album} ${genre} ${language}`;
+    for (const w of words) {
+      if (hay.includes(w)) score += 12;
+    }
+  }
 
   // Prefer official/mainstream + full tracks slightly on ties
   if (track.isFullTrack) score += 5;
@@ -916,18 +973,28 @@ app.get('/api/music/search', async (req, res) => {
   if (cached && Date.now() - cached.ts < SEARCH_CACHE_TTL_MS) {
     return res.json({ query: q, tracks: cached.tracks, cached: true });
   }
-  const encoded = encodeURIComponent(q);
+  const parsed = parseUniversalQuery(q);
+  const searchQueryTerm = parsed.cleaned || q;
+  const encoded = encodeURIComponent(searchQueryTerm);
 
-  const [saavnRes, autoRes, audiusRes, archiveRes] = await Promise.allSettled([
-    fetchSaavn('search.getResults', { q, p: 1, n: 40 }),
+  const tasks = [
+    fetchSaavn('search.getResults', { q: searchQueryTerm, p: 1, n: 40 }),
     fetchSaavn('autocomplete.get', { cc: 'in', includeMetaTags: 1, query: q }),
     fetchJson(`https://discoveryprovider.audius.co/v1/tracks/search?query=${encoded}&limit=16&app_name=Mucify`, 5500),
-    fetchArchiveTracks(q, 6),
-  ]);
+    fetchArchiveTracks(searchQueryTerm, 6),
+  ];
+  if (parsed.expanded && parsed.expanded !== searchQueryTerm) {
+    tasks.push(fetchSaavn('search.getResults', { q: parsed.expanded, p: 1, n: 20 }));
+  }
+
+  const [saavnRes, autoRes, audiusRes, archiveRes, expandedRes] = await Promise.allSettled(tasks);
 
   const rawTracks = [];
   if (saavnRes.status === 'fulfilled' && Array.isArray(saavnRes.value?.results)) {
     rawTracks.push(...saavnRes.value.results.map((s) => normalizeSaavnSong(s, quality)).filter(Boolean));
+  }
+  if (expandedRes?.status === 'fulfilled' && Array.isArray(expandedRes.value?.results)) {
+    rawTracks.push(...expandedRes.value.results.map((s) => normalizeSaavnSong(s, quality)).filter(Boolean));
   }
   // Resolve top autocomplete song IDs (finds tracks like Morni - Darshan Raval that search.getResults misses)
   if (autoRes.status === 'fulfilled' && Array.isArray(autoRes.value?.songs?.data) && autoRes.value.songs.data.length) {
@@ -993,6 +1060,95 @@ app.get('/api/music/genre', async (req, res) => {
 
   cache.genres.set(cacheKey, { tracks, ts: Date.now() });
   res.json({ tag, tracks, cached: false });
+});
+
+// Smart Recommendation Engine (Similar Songs, Same Artist, Album, Genre, Mood)
+app.post('/api/music/recommend', async (req, res) => {
+  const {
+    track = {},
+    mode = 'similar',
+    queryHint = '',
+    likedIds = [],
+    likedArtists = [],
+    skippedIds = [],
+    recentIds = [],
+    limit = 15,
+    quality = 'high',
+  } = req.body || {};
+
+  if (!track || (!track.title && !track.artist && !queryHint)) {
+    return res.json({ tracks: [] });
+  }
+
+  const primaryArtist = String(track.artist || '').split(',')[0].trim();
+  const album = String(track.album || '').trim();
+  const genre = String(track.genre || '').trim();
+  const mood = String(track.mood || '').trim();
+  const language = String(track.language || '').trim();
+
+  const queries = [];
+  if (mode === 'artist' && primaryArtist) {
+    queries.push(primaryArtist);
+  } else if (mode === 'album' && album && album.toLowerCase() !== 'single') {
+    queries.push(`${album} ${primaryArtist}`.trim());
+  } else if (mode === 'genre' && (genre || queryHint)) {
+    queries.push(genre || queryHint);
+  } else if (mode === 'mood' && (mood || queryHint || language)) {
+    queries.push(`${mood || queryHint} ${language}`.trim());
+  } else {
+    // 'similar' — combine multiple real signals for diverse, cohesive autoplay
+    if (queryHint) queries.push(queryHint);
+    if (primaryArtist) queries.push(`${primaryArtist} ${language}`.trim());
+    if (mood || genre) queries.push(`${mood || genre} ${language}`.trim());
+    if (Array.isArray(likedArtists) && likedArtists.length && Math.random() < 0.5) {
+      queries.push(likedArtists[0]);
+    }
+    if (!queries.length) queries.push(track.title || 'trending');
+  }
+
+  const uniqueQueries = [...new Set(queries.filter(Boolean))].slice(0, 3);
+  const fetched = await Promise.allSettled(
+    uniqueQueries.flatMap((q) => [
+      fetchSaavn('search.getResults', { q, p: 1, n: 20 }),
+      fetchJson(`https://discoveryprovider.audius.co/v1/tracks/search?query=${encodeURIComponent(q)}&limit=10&app_name=Mucify`, 4500),
+    ])
+  );
+
+  const raw = [];
+  for (let i = 0; i < fetched.length; i++) {
+    const r = fetched[i];
+    if (r.status !== 'fulfilled') continue;
+    if (Array.isArray(r.value?.results)) {
+      raw.push(...r.value.results.map((s) => normalizeSaavnSong(s, quality)).filter(Boolean));
+    } else if (Array.isArray(r.value?.data)) {
+      raw.push(...r.value.data.map(normalizeAudiusTrack).filter(Boolean));
+    }
+  }
+
+  const excluded = new Set([track.id, ...skippedIds, ...recentIds].filter(Boolean));
+  const likedArtistSet = new Set((likedArtists || []).map((a) => String(a).toLowerCase()));
+  const likedIdSet = new Set(likedIds || []);
+
+  const candidates = deduplicateTracks(raw.filter((t) => t && t.isFullTrack !== false && t.previewUrl && !excluded.has(t.id)));
+
+  const scored = candidates.map((c) => {
+    let score = 0;
+    const cArtist = String(c.artist || '').toLowerCase();
+    const pArtist = primaryArtist.toLowerCase();
+    if (mode === 'artist' && pArtist && cArtist.includes(pArtist)) score += 60;
+    else if (mode === 'similar' && pArtist && cArtist.includes(pArtist)) score += 10; // avoid artist spam in similar mode
+    if (mode === 'album' && album && String(c.album || '').toLowerCase().includes(album.toLowerCase())) score += 70;
+    if (language && String(c.language || '').toLowerCase() === language.toLowerCase()) score += 18;
+    if (genre && String(c.genre || '').toLowerCase().includes(genre.toLowerCase())) score += 16;
+    if (likedArtistSet.has(cArtist.split(',')[0].trim())) score += 14;
+    if (likedIdSet.has(c.id)) score += 8;
+    // Slight jitter so consecutive queues stay fresh
+    score += Math.random() * 6;
+    return { track: c, score };
+  });
+
+  scored.sort((a, b) => b.score - a.score);
+  res.json({ tracks: scored.slice(0, limit).map((s) => s.track) });
 });
 
 // Synced & Plain Lyrics via LRCLIB

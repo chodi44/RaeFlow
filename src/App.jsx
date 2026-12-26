@@ -43,7 +43,7 @@ import { authClient } from './auth/authClient';
 import HiFiDrawer from './components/HiFiDrawer';
 import LyricsDrawer from './components/LyricsDrawer';
 import MoodAssistant from './components/MoodAssistant';
-import QueuePanel from './components/QueuePanel';
+import QueuePanel, { AUTOPLAY_OPTIONS } from './components/QueuePanel';
 import FullPlayer from './components/FullPlayer';
 import AuthPage from './components/AuthPage';
 import { TideBackground, SCENES, sceneFor } from './components/TideBackground';
@@ -177,6 +177,11 @@ export default function App() {
   const [shareToast, setShareToast] = useState('');
   const [streamQuality, setStreamQuality] = useState(() => loadStorage('mucify_quality', 'high'));
   const [crossfadeSec, setCrossfadeSec] = useState(() => loadStorage('mucify_crossfade', 0));
+  const [autoplayMode, setAutoplayMode] = useState(() => loadStorage('mucify_autoplay_mode', 'similar'));
+  const [showDesktopQueue, setShowDesktopQueue] = useState(true);
+  const [smartRecommendations, setSmartRecommendations] = useState([]);
+  const skippedIdsRef = useRef([]);
+  const activeRoomRef = useRef(null);
   const [masterTracks, setMasterTracks] = useState([]);
   const [installPrompt, setInstallPrompt] = useState(null);
   const [authSession, setAuthSession] = useState(() => {
@@ -846,48 +851,76 @@ export default function App() {
   }, [searchQuery, fullOnly]);
 
   const fetchRelatedTracks = useCallback(
-    async (track, existingList = [], queryHint = '') => {
+    async (track, existingList = [], queryHint = '', modeOverride = null) => {
       if (!track || track.id?.startsWith('local-')) return [];
-      const qBase =
-        queryHint.trim() ||
-        track.mood ||
-        track.genre ||
-        String(track.artist || '').split(',')[0].trim() ||
-        cleanTrackTitle(track.title, track.artist);
-      if (!qBase) return [];
+      const activeMode = modeOverride || autoplayMode;
+      if (activeMode === 'stop' || activeMode === 'search_only') return [];
       try {
-        const res = await fetch(
-          `/api/music/search?q=${encodeURIComponent(qBase)}&fullOnly=${fullOnly ? '1' : '0'}`
-        );
+        const res = await fetch('/api/music/recommend', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            track,
+            mode: activeMode,
+            queryHint: queryHint.trim(),
+            likedIds: Array.from(likedIds),
+            likedArtists: likedTracks.map((t) => String(t.artist || '').split(',')[0].trim()).filter(Boolean).slice(0, 8),
+            skippedIds: skippedIdsRef.current.slice(-30),
+            recentIds: recentTracks.map((t) => t.id).slice(0, 25),
+            limit: 14,
+            quality: streamQuality === 'data_saver' ? 'data_saver' : 'high',
+          }),
+        });
         const data = await res.json();
         const seen = new Set(existingList.map((t) => t.id));
         seen.add(track.id);
-        return (data.tracks || []).filter((t) => t?.previewUrl && !seen.has(t.id)).slice(0, 12);
+        return (data.tracks || []).filter((t) => t?.previewUrl && !seen.has(t.id));
       } catch {
         return [];
       }
     },
-    [fullOnly]
+    [autoplayMode, likedIds, likedTracks, recentTracks, streamQuality]
   );
 
+  useEffect(() => {
+    localStorage.setItem('mucify_autoplay_mode', JSON.stringify(autoplayMode));
+  }, [autoplayMode]);
+
+  const broadcastRoomAction = useCallback((action, payload = {}) => {
+    const room = activeRoomRef.current;
+    if (!room?.roomId || !room?.isHostOrDj) return;
+    fetch(`/api/rooms/${room.roomId}/action`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ memberId: deviceIdRef.current, action, payload }),
+    }).catch(() => {});
+  }, []);
+
   // Audio playback setup
-  const playTrackFromList = async (track, list) => {
+  const playTrackFromList = async (track, list, { fromRoomSync = false } = {}) => {
     userInitiatedPlayRef.current = true;
     const targetList = list && list.length ? [...list] : [track];
     const idx = targetList.findIndex((t) => t.id === track.id);
     setQueue(targetList);
     setQueueIndex(idx >= 0 ? idx : 0);
 
-    // Auto-append related songs (matching search query, mood, or artist) when queue is short
-    if (targetList.length < 10 && !track.id?.startsWith('local-')) {
+    if (!fromRoomSync) {
+      broadcastRoomAction('play_track', { track, positionSec: 0 });
+    }
+
+    // Auto-append related songs (matching search query, mood, genre, artist, or taste)
+    if (!track.id?.startsWith('local-')) {
       const hint = view === 'search' && searchQuery.trim() ? searchQuery.trim() : '';
       fetchRelatedTracks(track, targetList, hint).then((related) => {
         if (!related.length) return;
-        setQueue((prev) => {
-          const ids = new Set(prev.map((p) => p.id));
-          const additions = related.filter((r) => !ids.has(r.id));
-          return additions.length ? [...prev, ...additions] : prev;
-        });
+        setSmartRecommendations(related);
+        if (autoplayMode !== 'stop' && autoplayMode !== 'search_only' && targetList.length < 10) {
+          setQueue((prev) => {
+            const ids = new Set(prev.map((p) => p.id));
+            const additions = related.filter((r) => !ids.has(r.id));
+            return additions.length ? [...prev, ...additions] : prev;
+          });
+        }
       });
     }
 
@@ -938,15 +971,51 @@ export default function App() {
     if (audio.src !== new URL(srcUrl, window.location.href).href) {
       audio.src = srcUrl;
     }
-    audio.volume = muted ? 0 : volume;
+    const targetVol = muted ? 0 : volume;
+    audio.volume = crossfadeSec > 0 && !muted ? Math.min(0.15, targetVol) : targetVol;
     audio.playbackRate = playbackRate;
     if (userInitiatedPlayRef.current) {
       audio
         .play()
-        .then(() => setIsPlaying(true))
+        .then(() => {
+          setIsPlaying(true);
+          if (crossfadeSec > 0 && !muted && audioRef.current) {
+            const steps = 10;
+            const stepMs = Math.min(1800, crossfadeSec * 400) / steps;
+            let step = 0;
+            const fadeTimer = setInterval(() => {
+              step += 1;
+              if (!audioRef.current || step >= steps) {
+                if (audioRef.current) audioRef.current.volume = muted ? 0 : volume;
+                clearInterval(fadeTimer);
+                return;
+              }
+              audioRef.current.volume = ((muted ? 0 : volume) * step) / steps;
+            }, stepMs);
+          }
+        })
         .catch(() => setIsPlaying(false));
     }
   }, [currentTrack?.id, isMobileBrowser]);
+
+  // Continuous playback: auto-refill queue when nearing the end
+  useEffect(() => {
+    if (!currentTrack || currentTrack.id?.startsWith('local-')) return;
+    if (autoplayMode === 'stop' || autoplayMode === 'search_only') return;
+    const remaining = queue.length - 1 - queueIndex;
+    if (remaining <= 2) {
+      const hint = view === 'search' && searchQuery.trim() ? searchQuery.trim() : '';
+      fetchRelatedTracks(currentTrack, queue, hint).then((related) => {
+        if (!related.length) return;
+        setSmartRecommendations(related);
+        setQueue((prev) => {
+          const ids = new Set(prev.map((p) => p.id));
+          const additions = related.filter((r) => !ids.has(r.id));
+          return additions.length ? [...prev, ...additions] : prev;
+        });
+      });
+    }
+  }, [queueIndex, queue.length, currentTrack?.id, autoplayMode]);
 
   useEffect(() => {
     if (audioRef.current) {
@@ -965,15 +1034,23 @@ export default function App() {
     if (isPlaying) {
       audio.pause();
       setIsPlaying(false);
+      broadcastRoomAction('pause', { positionSec: audio.currentTime || 0 });
     } else {
       await audio.play();
       setIsPlaying(true);
+      broadcastRoomAction('play', { positionSec: audio.currentTime || 0 });
     }
   };
 
-  const handleNext = useCallback(() => {
+  const handleNext = useCallback(async (isAutoEnd = false) => {
     if (!queue.length) return;
     userInitiatedPlayRef.current = true;
+
+    // Track early manual skips to refine future recommendations
+    if (!isAutoEnd && currentTrack?.id && audioRef.current && duration > 20 && audioRef.current.currentTime < duration * 0.3) {
+      skippedIdsRef.current = [...skippedIdsRef.current.filter((id) => id !== currentTrack.id), currentTrack.id].slice(-40);
+    }
+
     if (repeatMode === 'one' && audioRef.current) {
       audioRef.current.currentTime = 0;
       audioRef.current.play().then(() => setIsPlaying(true)).catch(() => { });
@@ -991,8 +1068,36 @@ export default function App() {
       nextIdx = pool[Math.floor(Math.random() * pool.length)];
     } else if (queueIndex + 1 < queue.length) {
       nextIdx = queueIndex + 1;
-    } else if (queue.length > 1 || repeatMode === 'all') {
+    } else if (autoplayMode === 'stop') {
+      setIsPlaying(false);
+      return;
+    } else if (autoplayMode === 'search_only' && repeatMode !== 'all') {
+      setIsPlaying(false);
+      return;
+    } else if (repeatMode === 'all' && queue.length > 0) {
       nextIdx = 0;
+    }
+
+    // If at end of queue and autoplay is active, fetch fresh tracks on the spot
+    if (nextIdx === -1 && currentTrack && autoplayMode !== 'stop' && autoplayMode !== 'search_only') {
+      const fresh = await fetchRelatedTracks(currentTrack, queue, searchQuery);
+      if (fresh.length) {
+        setSmartRecommendations(fresh);
+        const appendedIdx = queue.length;
+        setQueue((prev) => [...prev, ...fresh]);
+        const nextTrack = fresh[0];
+        if (audioRef.current && nextTrack?.previewUrl) {
+          const nextUrl =
+            nextTrack.previewUrl.startsWith('blob:') || nextTrack.previewUrl.startsWith('/api/')
+              ? nextTrack.previewUrl
+              : `/api/music/stream-proxy?url=${encodeURIComponent(nextTrack.previewUrl)}`;
+          audioRef.current.src = nextUrl;
+          audioRef.current.play().then(() => setIsPlaying(true)).catch(() => setIsPlaying(false));
+        }
+        setQueueIndex(appendedIdx);
+        broadcastRoomAction('play_track', { track: nextTrack, positionSec: 0 });
+        return;
+      }
     }
 
     if (nextIdx >= 0) {
@@ -1011,10 +1116,11 @@ export default function App() {
           .catch(() => setIsPlaying(false));
       }
       setQueueIndex(nextIdx);
+      broadcastRoomAction('play_track', { track: nextTrack, positionSec: 0 });
     } else {
       setIsPlaying(false);
     }
-  }, [queue, queueIndex, shuffle, repeatMode]);
+  }, [queue, queueIndex, shuffle, repeatMode, autoplayMode, currentTrack, duration, searchQuery, fetchRelatedTracks, broadcastRoomAction]);
 
   const handlePrev = () => {
     if (!queue.length) return;
@@ -1649,7 +1755,7 @@ export default function App() {
             setPlaybackError('Song failed to load. Check your connection.');
           }
         }}
-        onEnded={handleNext}
+        onEnded={() => handleNext(true)}
       />
       {playbackError && (
         <div
@@ -2484,14 +2590,15 @@ export default function App() {
                     currentTrack={currentTrack}
                     audioBandsRef={audioBandsRef}
                     initialRoomCode={initialRoomCode}
+                    onRoomMembershipChange={(info) => { activeRoomRef.current = info; }}
                     onSyncRoomTrack={(track, offsetSec) => {
                       resumeSeekRef.current = offsetSec || 0;
-                      playTrackFromList(track, [track]);
+                      playTrackFromList(track, [track], { fromRoomSync: true });
                     }}
                     onSyncRoomPlayback={({ track, isPlaying: shouldPlay, offsetSec }) => {
                       if (track?.id !== currentTrack?.id) {
                         resumeSeekRef.current = offsetSec || 0;
-                        playTrackFromList(track, [track]);
+                        playTrackFromList(track, [track], { fromRoomSync: true });
                       } else if (audioRef.current) {
                         const drift = Math.abs((audioRef.current.currentTime || 0) - (offsetSec || 0));
                         if (drift > 2.2) audioRef.current.currentTime = offsetSec || 0;
@@ -2600,12 +2707,59 @@ export default function App() {
                     : [];
                   return (
                     <>
-                      <h2 className="section-title" style={{ marginBottom: 14 }}>
-                        {searchQuery ? `Results for “${searchQuery}”` : 'Search All Music'}
-                      </h2>
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10, marginBottom: 14 }}>
+                        <h2 className="section-title" style={{ margin: 0 }}>
+                          {searchQuery ? `Results for “${searchQuery}”` : 'Search Anything'}
+                        </h2>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                          <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>Autoplay:</span>
+                          <select
+                            value={autoplayMode}
+                            onChange={(e) => setAutoplayMode(e.target.value)}
+                            style={{
+                              background: 'rgba(255,255,255,0.08)',
+                              color: '#fff',
+                              border: '1px solid rgba(220,180,232,0.28)',
+                              borderRadius: 99,
+                              padding: '5px 12px',
+                              fontSize: 12,
+                              outline: 'none',
+                            }}
+                          >
+                            {AUTOPLAY_OPTIONS.map((opt) => (
+                              <option key={opt.id} value={opt.id} style={{ background: '#11121f', color: '#fff' }}>
+                                {opt.label}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      </div>
                       {!q ? (
-                        <div style={{ color: 'var(--text-muted)', fontSize: 14 }}>
-                          Start typing from the first letter to match songs, artists, and albums.
+                        <div>
+                          <div style={{ color: 'var(--text-muted)', fontSize: 14, marginBottom: 14 }}>
+                            Search by song, artist, album, mood, genre, language, era, or natural request:
+                          </div>
+                          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                            {[
+                              'Morning',
+                              'Romantic Hindi songs',
+                              'Soft piano',
+                              'Arijit Singh',
+                              '90s music',
+                              'Relaxing night music',
+                              'Workout bass songs',
+                            ].map((prompt) => (
+                              <button
+                                key={prompt}
+                                type="button"
+                                className="btn-secondary"
+                                style={{ padding: '8px 14px', fontSize: 13 }}
+                                onClick={() => setSearchQuery(prompt)}
+                              >
+                                {prompt}
+                              </button>
+                            ))}
+                          </div>
                         </div>
                       ) : combinedSongs.length === 0 && matchingAlbums.length === 0 && searchLoading ? (
                         <div style={{ color: 'var(--text-muted)', padding: 20 }}>Searching all music catalogs...</div>
@@ -3706,19 +3860,31 @@ export default function App() {
           )}
         </main>
 
-        {/* RIGHT-SIDE QUEUE & RECOMMENDATIONS PANEL (Desktop >= 1280px) */}
-        <QueuePanel
-          queue={queue}
-          queueIndex={queueIndex}
-          currentTrack={currentTrack}
-          recommendedTracks={latestData.fullTracks.length ? latestData.fullTracks : latestData.chartTracks}
-          onSelectQueueIndex={(idx) => setQueueIndex(idx)}
-          onRemoveFromQueue={(idx) => setQueue((prev) => prev.filter((_, i) => i !== idx))}
-          onPlayRecommended={playTrackFromList}
-          onSaveQueueAsPlaylist={saveQueueAsPlaylist}
-          onClearQueue={clearQueue}
-          fallbackCover={FALLBACK_COVER}
-        />
+        {/* COLLAPSIBLE QUEUE & RECOMMENDATIONS PANEL (Desktop >= 1280px) */}
+        {showDesktopQueue && (
+          <QueuePanel
+            queue={queue}
+            queueIndex={queueIndex}
+            currentTrack={currentTrack}
+            recommendedTracks={
+              smartRecommendations.length
+                ? smartRecommendations
+                : latestData.fullTracks.length
+                  ? latestData.fullTracks
+                  : latestData.chartTracks
+            }
+            recentTracks={recentTracks}
+            autoplayMode={autoplayMode}
+            onChangeAutoplayMode={setAutoplayMode}
+            onSelectQueueIndex={(idx) => setQueueIndex(idx)}
+            onRemoveFromQueue={(idx) => setQueue((prev) => prev.filter((_, i) => i !== idx))}
+            onPlayRecommended={playTrackFromList}
+            onSaveQueueAsPlaylist={saveQueueAsPlaylist}
+            onClearQueue={clearQueue}
+            onCollapse={() => setShowDesktopQueue(false)}
+            fallbackCover={FALLBACK_COVER}
+          />
+        )}
 
         {/* MOBILE MINI-PLAYER (Swipe up to expand Full Player) */}
         {currentTrack && (
@@ -3915,9 +4081,15 @@ export default function App() {
 
           <div className="player-right">
             <button
-              className={`icon-btn ${showQueueSheet ? 'active' : ''}`}
-              onClick={() => setShowQueueSheet((s) => !s)}
-              title="Queue & Up Next"
+              className={`icon-btn ${(showQueueSheet || showDesktopQueue) ? 'active' : ''}`}
+              onClick={() => {
+                if (window.innerWidth >= 1280) {
+                  setShowDesktopQueue((s) => !s);
+                } else {
+                  setShowQueueSheet((s) => !s);
+                }
+              }}
+              title="Queue & Autoplay"
             >
               <ListOrdered size={18} />
             </button>
@@ -3985,6 +4157,28 @@ export default function App() {
                     </>
                   )}
                 </div>
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 12, padding: '8px 10px', borderRadius: 10, background: 'rgba(255,255,255,0.05)' }}>
+                <span style={{ fontSize: 12.5, fontWeight: 600, color: '#dcb4e8' }}>Autoplay Mode</span>
+                <select
+                  value={autoplayMode}
+                  onChange={(e) => setAutoplayMode(e.target.value)}
+                  style={{
+                    background: 'rgba(255,255,255,0.08)',
+                    color: '#fff',
+                    border: '1px solid rgba(220,180,232,0.28)',
+                    borderRadius: 8,
+                    padding: '4px 8px',
+                    fontSize: 12,
+                    outline: 'none',
+                  }}
+                >
+                  {AUTOPLAY_OPTIONS.map((opt) => (
+                    <option key={opt.id} value={opt.id} style={{ background: '#11121f', color: '#fff' }}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
               </div>
               {queue.length === 0 ? (
                 <div style={{ color: 'var(--text-muted)', fontSize: 13 }}>Your queue is empty.</div>
