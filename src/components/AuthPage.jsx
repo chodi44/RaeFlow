@@ -137,9 +137,15 @@ export default function AuthPage({ mode, onSwitchMode, onBack, onAuthSuccess, on
           }
         }
         nativeAuthPendingRef.current = true;
-        setInfo('Opening Google account chooser...');
+        setInfo('Opening Google sign-in...');
+        const res = await authClient.signIn.social({
+          provider: 'google',
+          callbackURL: 'https://raeflow.onrender.com/api/auth/mobile-callback',
+          disableRedirect: true,
+        });
+        const oauthUrl = res?.data?.url || res?.url || 'https://raeflow.onrender.com/api/auth/mobile-start';
         await Browser.open({
-          url: 'https://raeflow.onrender.com/api/auth/mobile-start',
+          url: oauthUrl,
           toolbarColor: '#06070f',
           presentationStyle: 'popover',
         });
