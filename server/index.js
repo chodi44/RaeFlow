@@ -1370,7 +1370,7 @@ function loadReleasesState() {
       {
         version: '1.0.0',
         platform: 'android',
-        fileName: 'music-universe-1.0.0.apk',
+        fileName: 'raeflow-1.0.0.apk',
         releaseNotes: 'Initial native Android release with full-screen player, 10-band EQ, 3D Live Rooms, Universal Search & continuous autoplay.',
         downloadCount: 0,
         outdated: false,
@@ -1417,7 +1417,7 @@ app.get('/api/releases/download/android', (req, res) => {
   saveReleasesState(state);
 
   res.setHeader('Content-Type', 'application/vnd.android.package-archive');
-  res.setHeader('Content-Disposition', `attachment; filename="Music-Universe-v${release.version}.apk"`);
+  res.setHeader('Content-Disposition', `attachment; filename="RaeFlow-v${release.version}.apk"`);
   res.setHeader('Content-Length', fs.statSync(apkPath).size);
   fs.createReadStream(apkPath).pipe(res);
 });
@@ -1450,7 +1450,7 @@ app.post('/api/releases/admin', express.json({ limit: '60mb' }), (req, res) => {
   } else if (action === 'publish_android') {
     const version = String(payload.version || '').trim();
     if (!version) return res.status(400).json({ error: 'Version is required.' });
-    const fileName = `music-universe-${version.replace(/[^a-zA-Z0-9._-]/g, '_')}.apk`;
+    const fileName = `raeflow-${version.replace(/[^a-zA-Z0-9._-]/g, '_')}.apk`;
     if (payload.apkBase64) {
       fs.mkdirSync(DOWNLOADS_DIR, { recursive: true });
       const buf = Buffer.from(String(payload.apkBase64).replace(/^data:[^;]+;base64,/, ''), 'base64');
@@ -1463,7 +1463,7 @@ app.post('/api/releases/admin', express.json({ limit: '60mb' }), (req, res) => {
     const entry = {
       version,
       platform: 'android',
-      fileName: payload.apkBase64 ? fileName : state.releases[existingIdx]?.fileName || 'music-universe-1.0.0.apk',
+      fileName: payload.apkBase64 ? fileName : state.releases[existingIdx]?.fileName || 'raeflow-1.0.0.apk',
       releaseNotes: String(payload.releaseNotes || '').trim(),
       downloadCount: existingIdx >= 0 ? state.releases[existingIdx].downloadCount || 0 : 0,
       outdated: false,

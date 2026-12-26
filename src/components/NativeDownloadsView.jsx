@@ -139,12 +139,12 @@ export default function NativeDownloadsView({ compact = false, onOpenFullDownloa
         }}
       >
         <div style={{ fontSize: 11.5, fontWeight: 800, letterSpacing: '0.16em', color: '#DCB4E8', marginBottom: 14 }}>
-          MUSIC UNIVERSE
+          RAEFLOW
         </div>
 
         <img
           src="/icon-192.png"
-          alt="Music Universe App Icon"
+          alt="RaeFlow App Icon"
           style={{
             width: 72,
             height: 72,

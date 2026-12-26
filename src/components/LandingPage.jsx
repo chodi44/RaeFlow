@@ -135,7 +135,7 @@ export default function LandingPage({
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexShrink: 0 }}>
             <Disc3 size={22} color="#DCB4E8" />
-            <span style={{ fontWeight: 800, fontSize: 18, letterSpacing: '-0.02em' }}>Music Universe</span>
+            <span style={{ fontWeight: 800, fontSize: 18, letterSpacing: '-0.02em' }}>RaeFlow</span>
           </div>
 
           <button

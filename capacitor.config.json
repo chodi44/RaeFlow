@@ -1,6 +1,6 @@
 {
   "appId": "app.musicuniverse.raeflow",
-  "appName": "Music Universe",
+  "appName": "RaeFlow",
   "webDir": "dist",
   "server": {
     "androidScheme": "https",
