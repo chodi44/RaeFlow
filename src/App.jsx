@@ -745,7 +745,13 @@ export default function App() {
 
   // Sync playback speed
   useEffect(() => {
-    if (audioRef.current) {
+    const nm =
+      typeof window !== 'undefined' && window.Capacitor?.getPlatform?.() === 'android'
+        ? window.Capacitor?.Plugins?.NativeMediaPlayer
+        : null;
+    if (nm && currentTrack && !currentTrack.previewUrl?.startsWith('blob:')) {
+      nm.setPlaybackSpeed({ speed: playbackRate }).catch(() => {});
+    } else if (audioRef.current) {
       audioRef.current.playbackRate = playbackRate;
     }
   }, [playbackRate, currentTrack?.id]);
@@ -4379,7 +4385,11 @@ export default function App() {
           currentTime={currentTime}
           duration={duration}
           onSeek={(t) => {
-            if (audioRef.current) audioRef.current.currentTime = t;
+            if (usingNativeExoPlayer) {
+              nativeMedia.seekTo({ seconds: t }).catch(() => {});
+            } else if (audioRef.current) {
+              audioRef.current.currentTime = t;
+            }
             setCurrentTime(t);
           }}
           shuffle={shuffle}
