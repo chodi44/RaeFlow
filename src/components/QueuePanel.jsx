@@ -9,17 +9,45 @@ export default function QueuePanel({
   onSelectQueueIndex,
   onRemoveFromQueue,
   onPlayRecommended,
+  onSaveQueueAsPlaylist,
+  onClearQueue,
   fallbackCover,
 }) {
   const upNext = queue.slice(queueIndex + 1);
 
   return (
     <aside className="queue-panel">
-      <div style={{ padding: '18px 16px 12px', borderBottom: '1px solid rgba(255,255,255,0.06)' }}>
+      <div style={{ padding: '18px 16px 12px', borderBottom: '1px solid rgba(255,255,255,0.06)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 700, fontSize: 14 }}>
-          <ListOrdered size={17} color="#f472b6" />
+          <ListOrdered size={17} color="#dcb4e8" />
           <span>Queue & Up Next</span>
         </div>
+        {queue.length > 0 && (
+          <div style={{ display: 'flex', gap: 4 }}>
+            {onSaveQueueAsPlaylist && (
+              <button
+                type="button"
+                className="btn-secondary"
+                style={{ padding: '4px 9px', fontSize: 11 }}
+                onClick={onSaveQueueAsPlaylist}
+                title="Save Queue as Playlist"
+              >
+                Save
+              </button>
+            )}
+            {onClearQueue && (
+              <button
+                type="button"
+                className="icon-btn"
+                style={{ padding: 4 }}
+                onClick={onClearQueue}
+                title="Clear Queue"
+              >
+                <Trash2 size={14} />
+              </button>
+            )}
+          </div>
+        )}
       </div>
 
       <div style={{ flex: 1, overflowY: 'auto', padding: '14px 12px', display: 'flex', flexDirection: 'column', gap: 18 }}>

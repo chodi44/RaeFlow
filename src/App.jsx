@@ -304,6 +304,8 @@ export default function App() {
   const [showQualitySheet, setShowQualitySheet] = useState(false);
   const [newSheetPlaylistName, setNewSheetPlaylistName] = useState('');
   const [showLyricsDrawer, setShowLyricsDrawer] = useState(false);
+  const [showQueueSheet, setShowQueueSheet] = useState(false);
+  const [selectedArtist, setSelectedArtist] = useState({ name: '', cover: '', tracks: [], loading: false });
   const [immersiveMode, setImmersiveMode] = useState(false);
   const [playbackError, setPlaybackError] = useState('');
 
@@ -527,7 +529,48 @@ export default function App() {
     setCloudSyncStatus('');
   };
 
-  // Sync current playback to Neon Postgres whenever track changes or every ~10s while playing
+  const openArtistProfile = useCallback(async (artistName, cover = '') => {
+    const clean = String(artistName || '').split(',')[0].trim();
+    if (!clean) return;
+    setSelectedArtist({ name: clean, cover, tracks: [], loading: true });
+    setView('artist');
+    try {
+      const res = await fetch(`/api/music/search?q=${encodeURIComponent(clean)}&fullOnly=1`);
+      const data = await res.json();
+      const tracks = (data.tracks || []).filter((t) => t.isFullTrack !== false);
+      setSelectedArtist({
+        name: clean,
+        cover: cover || tracks[0]?.coverXl || tracks[0]?.cover || '',
+        tracks,
+        loading: false,
+      });
+    } catch {
+      setSelectedArtist((prev) => ({ ...prev, loading: false }));
+    }
+  }, []);
+
+  const saveQueueAsPlaylist = () => {
+    if (!queue.length) return;
+    const pl = {
+      id: `pl-${Date.now()}`,
+      name: `Queue Mix (${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })})`,
+      tracks: [...queue],
+    };
+    setPlaylists((prev) => [pl, ...prev]);
+    setActivePlaylistId(pl.id);
+    setView('playlist');
+    setShowQueueSheet(false);
+  };
+
+  const clearQueue = () => {
+    setQueue([]);
+    setQueueIndex(-1);
+    setIsPlaying(false);
+    if (audioRef.current) {
+      audioRef.current.pause();
+      audioRef.current.removeAttribute('src');
+    }
+  };
   useEffect(() => {
     if (!authSession?.user || !currentTrack) return;
     const timer = setTimeout(async () => {
@@ -2374,10 +2417,7 @@ export default function App() {
                               <div
                                 key={art.name}
                                 className="artist-card"
-                                onClick={() => {
-                                  setSearchQuery(art.name);
-                                  setView('search');
-                                }}
+                                onClick={() => openArtistProfile(art.name, art.cover)}
                               >
                                 <img src={art.cover || FALLBACK_COVER} alt={art.name} loading="lazy" onError={onImgError} />
                                 <div className="track-title" style={{ width: '100%' }}>
@@ -3224,6 +3264,76 @@ export default function App() {
                   />
                 )}
 
+                {view === 'artist' && selectedArtist.name && (
+                  <>
+                    <div
+                      style={{
+                        position: 'relative',
+                        padding: '24px 20px',
+                        borderRadius: 22,
+                        background: 'var(--gradient-violet)',
+                        border: '1px solid var(--glass-border)',
+                        marginBottom: 18,
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 18,
+                        flexWrap: 'wrap',
+                      }}
+                    >
+                      <TrackCover src={selectedArtist.cover} alt={selectedArtist.name} size={88} radius={999} />
+                      <div style={{ flex: 1, minWidth: 180 }}>
+                        <div style={{ fontSize: 11, fontWeight: 700, color: '#dcb4e8', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: 4 }}>
+                          Artist Profile
+                        </div>
+                        <h2 style={{ margin: '0 0 10px', fontSize: 28, fontWeight: 800 }}>
+                          {selectedArtist.name}
+                        </h2>
+                        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                          {selectedArtist.tracks.length > 0 && (
+                            <>
+                              <button
+                                type="button"
+                                className="btn-primary"
+                                onClick={() => playTrackFromList(selectedArtist.tracks[0], selectedArtist.tracks)}
+                              >
+                                <Play size={15} fill="#06070f" /> Play
+                              </button>
+                              <button
+                                type="button"
+                                className="btn-secondary"
+                                onClick={() => {
+                                  setShuffle(true);
+                                  const idx = Math.floor(Math.random() * selectedArtist.tracks.length);
+                                  playTrackFromList(selectedArtist.tracks[idx], selectedArtist.tracks);
+                                }}
+                              >
+                                <Shuffle size={15} /> Shuffle
+                              </button>
+                            </>
+                          )}
+                          <button
+                            type="button"
+                            className={`follow-pill ${followedSet.has(selectedArtist.name) ? 'following' : ''}`}
+                            onClick={(e) => toggleFollowArtist(selectedArtist.name, e)}
+                          >
+                            {followedSet.has(selectedArtist.name) ? 'Following' : 'Follow'}
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                    <h3 className="section-title" style={{ marginBottom: 12 }}>
+                      Popular Songs ({selectedArtist.tracks.length})
+                    </h3>
+                    {selectedArtist.loading ? (
+                      <div className="skeleton" style={{ height: 120 }} />
+                    ) : selectedArtist.tracks.length === 0 ? (
+                      <div style={{ color: 'var(--text-muted)' }}>No tracks found for {selectedArtist.name}.</div>
+                    ) : (
+                      renderTrackTable(selectedArtist.tracks)
+                    )}
+                  </>
+                )}
+
                 {view === 'playlist' && activePlaylist && (
                   <>
                     <div className="section-header" style={{ marginTop: 0 }}>
@@ -3605,6 +3715,8 @@ export default function App() {
           onSelectQueueIndex={(idx) => setQueueIndex(idx)}
           onRemoveFromQueue={(idx) => setQueue((prev) => prev.filter((_, i) => i !== idx))}
           onPlayRecommended={playTrackFromList}
+          onSaveQueueAsPlaylist={saveQueueAsPlaylist}
+          onClearQueue={clearQueue}
           fallbackCover={FALLBACK_COVER}
         />
 
@@ -3725,7 +3837,12 @@ export default function App() {
                   <div className="track-title" style={{ fontSize: 14 }}>
                     {cleanTrackTitle(currentTrack.title, currentTrack.artist)}
                   </div>
-                  <div className="track-artist" style={{ fontSize: 12 }}>
+                  <div
+                    className="track-artist"
+                    style={{ fontSize: 12, cursor: 'pointer', textDecoration: 'underline', textDecorationColor: 'rgba(255,255,255,0.25)' }}
+                    onClick={() => openArtistProfile(currentTrack.artist, currentTrack.coverXl || currentTrack.cover)}
+                    title="View Artist Profile"
+                  >
                     {currentTrack.artist}
                   </div>
                   <span className="hifi-pill" style={{ marginTop: 3, display: 'inline-block' }}>
@@ -3798,6 +3915,13 @@ export default function App() {
 
           <div className="player-right">
             <button
+              className={`icon-btn ${showQueueSheet ? 'active' : ''}`}
+              onClick={() => setShowQueueSheet((s) => !s)}
+              title="Queue & Up Next"
+            >
+              <ListOrdered size={18} />
+            </button>
+            <button
               className={`icon-btn ${showLyricsDrawer ? 'active' : ''}`}
               onClick={() => {
                 setShowLyricsDrawer((s) => !s);
@@ -3842,6 +3966,63 @@ export default function App() {
             />
           </div>
         </footer>
+        {/* Queue Bottom Sheet (Mobile & Compact Desktop) */}
+        {showQueueSheet && (
+          <div className="bottom-sheet-backdrop" onClick={() => setShowQueueSheet(false)}>
+            <div className="bottom-sheet" onClick={(e) => e.stopPropagation()}>
+              <div className="sheet-handle" />
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+                <h4 style={{ margin: 0, fontSize: 16, fontWeight: 700 }}>Queue ({queue.length})</h4>
+                <div style={{ display: 'flex', gap: 6 }}>
+                  {queue.length > 0 && (
+                    <>
+                      <button type="button" className="btn-secondary" style={{ padding: '5px 10px', fontSize: 11.5 }} onClick={saveQueueAsPlaylist}>
+                        Save as Playlist
+                      </button>
+                      <button type="button" className="btn-secondary" style={{ padding: '5px 10px', fontSize: 11.5 }} onClick={clearQueue}>
+                        Clear
+                      </button>
+                    </>
+                  )}
+                </div>
+              </div>
+              {queue.length === 0 ? (
+                <div style={{ color: 'var(--text-muted)', fontSize: 13 }}>Your queue is empty.</div>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                  {queue.slice(0, 20).map((t, idx) => (
+                    <div
+                      key={`${t.id}-${idx}`}
+                      className={`sheet-item ${idx === queueIndex ? 'active' : ''}`}
+                      onClick={() => {
+                        setQueueIndex(idx);
+                        userInitiatedPlayRef.current = true;
+                      }}
+                    >
+                      <div style={{ minWidth: 0, flex: 1 }}>
+                        <div style={{ fontSize: 13.5, fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                          {idx === queueIndex ? '▶ ' : ''}{cleanTrackTitle(t.title, t.artist)}
+                        </div>
+                        <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>{t.artist}</div>
+                      </div>
+                      <button
+                        type="button"
+                        className="icon-btn"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setQueue((prev) => prev.filter((_, i) => i !== idx));
+                        }}
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
         {/* Immersive Full-Screen Music Player (rendered outside .main-view so backdrop-filter never clips fixed positioning) */}
         <FullPlayer
           open={immersiveMode}
