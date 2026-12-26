@@ -1347,6 +1347,137 @@ app.get('/api/hifi/stream/:file', (req, res) => {
   }
 });
 
+// Native App Release Registry & Distribution (Android APK + iOS Apple-supported metadata)
+const DOWNLOADS_DIR = path.join(__dirname, '..', 'public', 'downloads');
+const RELEASES_FILE = path.join(__dirname, 'releases.json');
+const ADMIN_RELEASE_KEY = process.env.ADMIN_RELEASE_KEY || 'raeflow-admin';
+
+function loadReleasesState() {
+  try {
+    if (fs.existsSync(RELEASES_FILE)) {
+      return JSON.parse(fs.readFileSync(RELEASES_FILE, 'utf8'));
+    }
+  } catch {}
+  return {
+    latestVersion: '1.0.0',
+    announcement: '',
+    ios: {
+      status: 'xcode_only',
+      url: '',
+      notes: 'Native iOS Xcode project (ios/App) is ready. Direct .ipa download alone cannot install on iOS; distribute via TestFlight, App Store, or an Apple-eligible marketplace.',
+    },
+    releases: [
+      {
+        version: '1.0.0',
+        platform: 'android',
+        fileName: 'music-universe-1.0.0.apk',
+        releaseNotes: 'Initial native Android release with full-screen player, 10-band EQ, 3D Live Rooms, Universal Search & continuous autoplay.',
+        downloadCount: 0,
+        outdated: false,
+        publishedAt: new Date().toISOString(),
+      },
+    ],
+  };
+}
+
+function saveReleasesState(state) {
+  try {
+    fs.writeFileSync(RELEASES_FILE, JSON.stringify(state, null, 2));
+  } catch {}
+}
+
+app.get('/api/releases', (_req, res) => {
+  const state = loadReleasesState();
+  const enriched = (state.releases || []).map((r) => {
+    const apkPath = path.join(DOWNLOADS_DIR, path.basename(r.fileName || ''));
+    const exists = Boolean(r.fileName && fs.existsSync(apkPath));
+    const sizeBytes = exists ? fs.statSync(apkPath).size : 0;
+    return { ...r, hasApk: exists, sizeBytes };
+  });
+  res.json({ ...state, releases: enriched });
+});
+
+app.get('/api/releases/download/android', (req, res) => {
+  const state = loadReleasesState();
+  const requestedVersion = String(req.query.version || '').trim();
+  const release =
+    (requestedVersion
+      ? state.releases.find((r) => r.version === requestedVersion)
+      : state.releases.find((r) => r.version === state.latestVersion && !r.outdated) || state.releases[0]) || null;
+
+  if (!release || !release.fileName) {
+    return res.status(404).json({ error: 'No Android APK release is currently published.' });
+  }
+  const safeName = path.basename(release.fileName);
+  const apkPath = path.join(DOWNLOADS_DIR, safeName);
+  if (!fs.existsSync(apkPath)) {
+    return res.status(404).json({ error: 'Android APK binary file is not available on this server yet.' });
+  }
+  release.downloadCount = (release.downloadCount || 0) + 1;
+  saveReleasesState(state);
+
+  res.setHeader('Content-Type', 'application/vnd.android.package-archive');
+  res.setHeader('Content-Disposition', `attachment; filename="Music-Universe-v${release.version}.apk"`);
+  res.setHeader('Content-Length', fs.statSync(apkPath).size);
+  fs.createReadStream(apkPath).pipe(res);
+});
+
+app.post('/api/releases/admin', express.json({ limit: '60mb' }), (req, res) => {
+  const { adminKey, action, payload = {} } = req.body || {};
+  if (adminKey !== ADMIN_RELEASE_KEY) {
+    return res.status(403).json({ error: 'Invalid administrator release key.' });
+  }
+  const state = loadReleasesState();
+
+  if (action === 'publish_announcement') {
+    state.announcement = String(payload.announcement || '').trim();
+  } else if (action === 'update_ios') {
+    state.ios = {
+      status: ['xcode_only', 'testflight', 'appstore', 'unavailable'].includes(payload.status)
+        ? payload.status
+        : state.ios.status,
+      url: String(payload.url || '').trim(),
+      notes: String(payload.notes || state.ios.notes).trim(),
+    };
+  } else if (action === 'set_latest') {
+    const v = String(payload.version || '').trim();
+    if (v) state.latestVersion = v;
+  } else if (action === 'mark_outdated') {
+    const v = String(payload.version || '').trim();
+    state.releases = state.releases.map((r) =>
+      r.version === v ? { ...r, outdated: Boolean(payload.outdated) } : r
+    );
+  } else if (action === 'publish_android') {
+    const version = String(payload.version || '').trim();
+    if (!version) return res.status(400).json({ error: 'Version is required.' });
+    const fileName = `music-universe-${version.replace(/[^a-zA-Z0-9._-]/g, '_')}.apk`;
+    if (payload.apkBase64) {
+      fs.mkdirSync(DOWNLOADS_DIR, { recursive: true });
+      const buf = Buffer.from(String(payload.apkBase64).replace(/^data:[^;]+;base64,/, ''), 'base64');
+      fs.writeFileSync(path.join(DOWNLOADS_DIR, fileName), buf);
+    }
+    if (payload.markPreviousOutdated) {
+      state.releases = state.releases.map((r) => ({ ...r, outdated: true }));
+    }
+    const existingIdx = state.releases.findIndex((r) => r.version === version);
+    const entry = {
+      version,
+      platform: 'android',
+      fileName: payload.apkBase64 ? fileName : state.releases[existingIdx]?.fileName || 'music-universe-1.0.0.apk',
+      releaseNotes: String(payload.releaseNotes || '').trim(),
+      downloadCount: existingIdx >= 0 ? state.releases[existingIdx].downloadCount || 0 : 0,
+      outdated: false,
+      publishedAt: new Date().toISOString(),
+    };
+    if (existingIdx >= 0) state.releases[existingIdx] = entry;
+    else state.releases.unshift(entry);
+    state.latestVersion = version;
+  }
+
+  saveReleasesState(state);
+  res.json({ ok: true, state });
+});
+
 // Serve built Vite frontend in production (Render / Railway / Fly.io)
 if (fs.existsSync(DIST_DIR)) {
   app.use(express.static(DIST_DIR));

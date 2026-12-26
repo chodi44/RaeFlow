@@ -49,6 +49,7 @@ import AuthPage from './components/AuthPage';
 import { TideBackground, SCENES, sceneFor } from './components/TideBackground';
 import LandingPage from './components/LandingPage';
 import LiveRooms from './components/LiveRooms';
+import NativeDownloadsView from './components/NativeDownloadsView';
 import { TIDEWAVE_ALBUMS } from './data/tidewaveAlbums';
 import { PHOTO_BACKGROUNDS, photoBgFor } from './data/photoBackgrounds';
 
@@ -2014,6 +2015,24 @@ export default function App() {
       );
     }
 
+    if (authScreen === 'downloads' && !authSession?.user) {
+      return (
+        <div className="app-shell" style={{ display: 'block', padding: 0, overflowY: 'auto' }}>
+          <TideBackground scene="aurora" bassRef={audioBandsRef} dim={0.28} />
+          <div style={{ position: 'relative', zIndex: 5, padding: 18, maxWidth: 860, margin: '0 auto' }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16 }}>
+              <button type="button" className="btn-secondary" onClick={() => setAuthScreen('landing')}>
+                ← Back
+              </button>
+              <span style={{ fontWeight: 800, fontSize: 16 }}>Native App & Releases</span>
+              <span />
+            </div>
+            <NativeDownloadsView />
+          </div>
+        </div>
+      );
+    }
+
     if (showLanding || !authSession?.user) {
       return (
         <div className="app-shell" style={{ display: 'block', padding: 0, overflowY: 'auto' }}>
@@ -2051,6 +2070,7 @@ export default function App() {
             onLogin={() => setAuthScreen('login')}
             onSignup={() => setAuthScreen('signup')}
             onJoinGuestRoom={() => setAuthScreen('guest-room')}
+            onOpenDownloads={() => setAuthScreen('downloads')}
           />
         </div>
       );
@@ -2174,6 +2194,12 @@ export default function App() {
               onClick={() => fileInputRef.current?.click()}
             >
               <Upload size={18} /> Add your music
+            </button>
+            <button
+              className={`nav-btn ${view === 'downloads' ? 'active' : ''}`}
+              onClick={() => setView('downloads')}
+            >
+              <Download size={18} /> Get Native App
             </button>
             <button
               className="nav-btn"
@@ -2582,6 +2608,8 @@ export default function App() {
                     )}
                   </>
                 )}
+
+                {view === 'downloads' && <NativeDownloadsView />}
 
                 {view === 'rooms' && (
                   <LiveRooms

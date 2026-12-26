@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { motion } from 'framer-motion';
 import { Play, Disc3, Music, Sparkles, Radio, Sliders } from 'lucide-react';
 import { TIDEWAVE_ALBUMS } from '../data/tidewaveAlbums';
+import NativeDownloadsView from './NativeDownloadsView';
 
 function LandingCover({ src, alt }) {
   const [failed, setFailed] = useState(false);
@@ -65,6 +66,7 @@ export default function LandingPage({
   onLogin,
   onSignup,
   onJoinGuestRoom,
+  onOpenDownloads,
   trendingTracks = [],
   onPlayTrendingTrack,
 }) {
@@ -332,6 +334,10 @@ export default function LandingPage({
               </div>
             );
           })}
+        </div>
+        {/* Native Android & iOS Download Section */}
+        <div id="native-downloads" style={{ marginTop: 8 }}>
+          <NativeDownloadsView compact onOpenFullDownloads={onOpenDownloads} />
         </div>
       </div>
     </div>

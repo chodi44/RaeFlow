@@ -3,6 +3,20 @@ import ReactDOM from 'react-dom/client';
 import App from './App.jsx';
 import './index.css';
 
+// When running inside a native Capacitor Android/iOS container, route relative /api calls to the live backend
+const isNativeApp = Boolean(typeof window !== 'undefined' && window.Capacitor?.isNativePlatform?.());
+const NATIVE_API_ORIGIN = 'https://raeflow.onrender.com';
+if (isNativeApp) {
+  window.__RAEFLOW_API_BASE__ = NATIVE_API_ORIGIN;
+  const origFetch = window.fetch.bind(window);
+  window.fetch = (input, init) => {
+    if (typeof input === 'string' && input.startsWith('/api/')) {
+      return origFetch(`${NATIVE_API_ORIGIN}${input}`, init);
+    }
+    return origFetch(input, init);
+  };
+}
+
 class ErrorBoundary extends React.Component {
   constructor(props) {
     super(props);

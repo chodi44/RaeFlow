@@ -1,0 +1,17 @@
+{
+  "appId": "app.musicuniverse.raeflow",
+  "appName": "Music Universe",
+  "webDir": "dist",
+  "server": {
+    "androidScheme": "https",
+    "iosScheme": "https"
+  },
+  "android": {
+    "allowMixedContent": true,
+    "backgroundColor": "#06070f"
+  },
+  "ios": {
+    "backgroundColor": "#06070f",
+    "contentInset": "automatic"
+  }
+}
