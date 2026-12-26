@@ -84,13 +84,23 @@ function onImgError(e) {
   }
 }
 
+function resolveApiUrl(url) {
+  if (!url || typeof url !== 'string') return url;
+  if (url.startsWith('/api/')) {
+    const base = (typeof window !== 'undefined' && window.__RAEFLOW_API_BASE__) || '';
+    return `${base}${url}`;
+  }
+  return url;
+}
+
 function TrackCover({ src, alt, size = 44, radius = 10, className = '' }) {
   const [failed, setFailed] = useState(false);
   useEffect(() => {
     setFailed(false);
   }, [src]);
 
-  if (!src || failed) {
+  const resolvedSrc = resolveApiUrl(src);
+  if (!resolvedSrc || failed) {
     return (
       <div
         className={className}
@@ -111,9 +121,10 @@ function TrackCover({ src, alt, size = 44, radius = 10, className = '' }) {
   }
   return (
     <img
-      src={src}
+      src={resolvedSrc}
       alt={alt || ''}
       loading="lazy"
+      decoding="async"
       className={className}
       onError={() => setFailed(true)}
       style={{
@@ -689,9 +700,13 @@ export default function App() {
   useEffect(() => {
     const nextTrack = queueIndex >= 0 && queueIndex + 1 < queue.length ? queue[queueIndex + 1] : null;
     if (!nextTrack || !preloadRef.current) return;
-    const url = nextTrack.previewUrl.startsWith('blob:') || nextTrack.previewUrl.startsWith('/api/')
+    const url = nextTrack.previewUrl.startsWith('blob:')
       ? nextTrack.previewUrl
-      : `/api/music/stream-proxy?url=${encodeURIComponent(nextTrack.previewUrl)}`;
+      : resolveApiUrl(
+          nextTrack.previewUrl.startsWith('/api/')
+            ? nextTrack.previewUrl
+            : `/api/music/stream-proxy?url=${encodeURIComponent(nextTrack.previewUrl)}`
+        );
     preloadRef.current.src = url;
   }, [queue, queueIndex]);
 
@@ -970,10 +985,13 @@ export default function App() {
       setIsPlaying(false);
       return;
     }
-    const srcUrl =
-      currentTrack.previewUrl.startsWith('blob:') || currentTrack.previewUrl.startsWith('/api/')
-        ? currentTrack.previewUrl
-        : `/api/music/stream-proxy?url=${encodeURIComponent(currentTrack.previewUrl)}`;
+    const srcUrl = currentTrack.previewUrl.startsWith('blob:')
+      ? currentTrack.previewUrl
+      : resolveApiUrl(
+          currentTrack.previewUrl.startsWith('/api/')
+            ? currentTrack.previewUrl
+            : `/api/music/stream-proxy?url=${encodeURIComponent(currentTrack.previewUrl)}`
+        );
     if (audio.src !== new URL(srcUrl, window.location.href).href) {
       audio.src = srcUrl;
     }
@@ -1093,10 +1111,13 @@ export default function App() {
         setQueue((prev) => [...prev, ...fresh]);
         const nextTrack = fresh[0];
         if (audioRef.current && nextTrack?.previewUrl) {
-          const nextUrl =
-            nextTrack.previewUrl.startsWith('blob:') || nextTrack.previewUrl.startsWith('/api/')
-              ? nextTrack.previewUrl
-              : `/api/music/stream-proxy?url=${encodeURIComponent(nextTrack.previewUrl)}`;
+          const nextUrl = nextTrack.previewUrl.startsWith('blob:')
+            ? nextTrack.previewUrl
+            : resolveApiUrl(
+                nextTrack.previewUrl.startsWith('/api/')
+                  ? nextTrack.previewUrl
+                  : `/api/music/stream-proxy?url=${encodeURIComponent(nextTrack.previewUrl)}`
+              );
           audioRef.current.src = nextUrl;
           audioRef.current.play().then(() => setIsPlaying(true)).catch(() => setIsPlaying(false));
         }
@@ -1111,10 +1132,13 @@ export default function App() {
       setPlaybackError('');
       // Start next track immediately on the same audio element so mobile lock-screen session never drops
       if (audioRef.current && nextTrack?.previewUrl) {
-        const nextUrl =
-          nextTrack.previewUrl.startsWith('blob:') || nextTrack.previewUrl.startsWith('/api/')
-            ? nextTrack.previewUrl
-            : `/api/music/stream-proxy?url=${encodeURIComponent(nextTrack.previewUrl)}`;
+        const nextUrl = nextTrack.previewUrl.startsWith('blob:')
+          ? nextTrack.previewUrl
+          : resolveApiUrl(
+              nextTrack.previewUrl.startsWith('/api/')
+                ? nextTrack.previewUrl
+                : `/api/music/stream-proxy?url=${encodeURIComponent(nextTrack.previewUrl)}`
+            );
         audioRef.current.src = nextUrl;
         audioRef.current
           .play()
@@ -1207,15 +1231,19 @@ export default function App() {
     const filename = `${track.title} - ${track.artist}`;
     const downloadUrl = track.previewUrl.startsWith('blob:')
       ? track.previewUrl
-      : track.previewUrl.startsWith('/api/')
-        ? track.previewUrl
-        : `/api/music/stream-proxy?url=${encodeURIComponent(track.previewUrl)}&download=1&filename=${encodeURIComponent(filename)}`;
+      : resolveApiUrl(
+          track.previewUrl.startsWith('/api/')
+            ? track.previewUrl
+            : `/api/music/stream-proxy?url=${encodeURIComponent(track.previewUrl)}&download=1&filename=${encodeURIComponent(filename)}`
+        );
 
     setDownloadedTracks((prev) => (prev.some((t) => t.id === track.id) ? prev : [track, ...prev]));
     if ('caches' in window && !track.previewUrl.startsWith('blob:')) {
-      const cacheUrl = track.previewUrl.startsWith('/api/')
-        ? track.previewUrl
-        : `/api/music/stream-proxy?url=${encodeURIComponent(track.previewUrl)}`;
+      const cacheUrl = resolveApiUrl(
+        track.previewUrl.startsWith('/api/')
+          ? track.previewUrl
+          : `/api/music/stream-proxy?url=${encodeURIComponent(track.previewUrl)}`
+      );
       caches.open('raeflow-offline-v1').then((c) => c.add(cacheUrl).catch(() => { }));
     }
 

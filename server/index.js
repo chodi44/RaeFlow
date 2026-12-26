@@ -1436,7 +1436,7 @@ app.get('/api/hifi/stream/:file', (req, res) => {
 });
 
 // Native App Release Registry & Distribution (Android APK + iOS Apple-supported metadata)
-const DOWNLOADS_DIR = path.join(__dirname, '..', 'public', 'downloads');
+const DOWNLOADS_DIR = path.join(__dirname, '..', 'releases');
 const RELEASES_FILE = path.join(__dirname, 'releases.json');
 const ADMIN_RELEASE_KEY = process.env.ADMIN_RELEASE_KEY || 'raeflow-admin';
 
@@ -1468,7 +1468,7 @@ function loadReleasesState() {
     }
   } catch {}
   return {
-    latestVersion: '1.0.1',
+    latestVersion: '1.0.2',
     announcement: '',
     contentManifest: {
       version: '1.0.0',
@@ -1480,20 +1480,29 @@ function loadReleasesState() {
     contentManifestHistory: [],
     ios: {
       status: 'xcode_only',
-      latestVersion: '1.0.1',
+      latestVersion: '1.0.2',
       releaseNotes: 'Initial native iOS SwiftUI + AVAudioEngine release.',
       url: '',
       notes: 'Native iOS Xcode project (ios/App) is ready. Direct .ipa download alone cannot install on iOS; distribute via TestFlight, App Store, or an Apple-eligible marketplace.',
     },
     releases: [
       {
-        version: '1.0.1',
+        version: '1.0.2',
         platform: 'android',
-        fileName: 'raeflow-1.0.1.apk',
-        releaseNotes: '• Fixed in-app Google Sign-In return-to-app flow\n• Preserves playlists, favorites & login across updates\n• Improved Universal Search & continuous autoplay',
+        fileName: 'raeflow-1.0.2.apk',
+        releaseNotes: '• Fixed status bar & navigation bar overlap on Android\n• Fixed in-APK audio streaming & album artwork loading\n• Fixed Google Sign-In return flow & keyboard resize',
         downloadCount: 0,
         outdated: false,
         publishedAt: new Date().toISOString(),
+      },
+      {
+        version: '1.0.1',
+        platform: 'android',
+        fileName: 'raeflow-1.0.1.apk',
+        releaseNotes: 'Google Sign-In bridge & in-place update support.',
+        downloadCount: 0,
+        outdated: true,
+        publishedAt: '2026-12-26T18:18:00.000Z',
       },
       {
         version: '1.0.0',
