@@ -307,10 +307,18 @@ app.all('/api/neon-auth/*', express.raw({ type: '*/*', limit: '2mb' }), async (r
     if (req.headers.authorization) headers.Authorization = req.headers.authorization;
     if (req.headers.cookie) headers.Cookie = req.headers.cookie;
 
+    const bodyToSend = ['GET', 'HEAD'].includes(req.method)
+      ? undefined
+      : Buffer.isBuffer(req.body)
+        ? req.body
+        : typeof req.body === 'string'
+          ? req.body
+          : JSON.stringify(req.body || {});
+
     const upstream = await fetch(targetUrl, {
       method: req.method,
       headers,
-      body: ['GET', 'HEAD'].includes(req.method) ? undefined : req.body,
+      body: bodyToSend,
     });
     const setCookies = typeof upstream.headers.getSetCookie === 'function' ? upstream.headers.getSetCookie() : [];
     if (setCookies.length) res.setHeader('Set-Cookie', setCookies);
@@ -1532,7 +1540,7 @@ function loadReleasesState() {
     }
   } catch {}
   return {
-    latestVersion: '1.0.5',
+    latestVersion: '1.0.6',
     announcement: '',
     contentManifest: {
       version: '1.0.0',
@@ -1544,20 +1552,29 @@ function loadReleasesState() {
     contentManifestHistory: [],
     ios: {
       status: 'xcode_only',
-      latestVersion: '1.0.5',
+      latestVersion: '1.0.6',
       releaseNotes: 'Initial native iOS SwiftUI + AVAudioEngine release.',
       url: '',
       notes: 'Native iOS Xcode project (ios/App) is ready. Direct .ipa download alone cannot install on iOS; distribute via TestFlight, App Store, or an Apple-eligible marketplace.',
     },
     releases: [
       {
-        version: '1.0.5',
+        version: '1.0.6',
         platform: 'android',
-        fileName: 'raeflow-1.0.5.apk',
-        releaseNotes: '• Real Media3 MediaSessionService & ExoPlayer Now Playing notification\n• Lock screen, Bluetooth & headphone controls + background playback\n• Fixed Google Sign-In CORS hang + Try Again recovery',
+        fileName: 'raeflow-1.0.6.apk',
+        releaseNotes: '• Fixed Android keyboard pushing Mini Player over Search bar\n• Fixed /api/neon-auth JSON proxy body (fixes Google & Email login in APK)',
         downloadCount: 0,
         outdated: false,
         publishedAt: new Date().toISOString(),
+      },
+      {
+        version: '1.0.5',
+        platform: 'android',
+        fileName: 'raeflow-1.0.5.apk',
+        releaseNotes: 'Media3 MediaSessionService notification & ExoPlayer.',
+        downloadCount: 0,
+        outdated: true,
+        publishedAt: '2026-12-26T18:54:00.000Z',
       },
       {
         version: '1.0.4',

@@ -1602,6 +1602,11 @@ a,
   touch-action: manipulation;
 }
 
+body.keyboard-open .mobile-mini-player,
+body.keyboard-open .mobile-nav {
+  display: none !important;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

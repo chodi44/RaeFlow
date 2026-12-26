@@ -4427,6 +4427,24 @@ export default function App() {
 
   const viewHistoryRef = useRef(['home']);
   const lastTrackedViewRef = useRef('home');
+
+  // Hide fixed mobile mini-player & bottom nav while soft keyboard is open so Search & forms stay unobstructed
+  useEffect(() => {
+    const updateKeyboardClass = () => {
+      const el = document.activeElement;
+      const isTextInput =
+        el &&
+        (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA') &&
+        !['range', 'checkbox', 'radio', 'file', 'color'].includes(el.type);
+      document.body.classList.toggle('keyboard-open', Boolean(isTextInput));
+    };
+    document.addEventListener('focusin', updateKeyboardClass);
+    document.addEventListener('focusout', () => setTimeout(updateKeyboardClass, 80));
+    return () => {
+      document.removeEventListener('focusin', updateKeyboardClass);
+      document.body.classList.remove('keyboard-open');
+    };
+  }, []);
   useEffect(() => {
     if (view && view !== lastTrackedViewRef.current) {
       viewHistoryRef.current = [...viewHistoryRef.current.slice(-15), view];
