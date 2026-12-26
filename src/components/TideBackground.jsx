@@ -210,12 +210,15 @@ function PhotoShaderLayer({ imageUrl, bassRef }) {
   const ref = useRef(null);
   const readyRef = useRef(false);
   const imgSizeRef = useRef([1, 1]);
+  const glRef = useRef(null);
+  const texRef = useRef(null);
 
   useEffect(() => {
     const canvas = ref.current;
-    if (!canvas || !imageUrl) return;
+    if (!canvas) return;
     const gl = canvas.getContext('webgl', { antialias: false, powerPreference: 'low-power' });
     if (!gl) return;
+    glRef.current = gl;
     const program = gl.createProgram();
     for (const [type, src] of [
       [gl.VERTEX_SHADER, VERT],
@@ -235,33 +238,27 @@ function PhotoShaderLayer({ imageUrl, bassRef }) {
     gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
 
     const tex = gl.createTexture();
+    texRef.current = tex;
     gl.bindTexture(gl.TEXTURE_2D, tex);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
 
-    readyRef.current = false;
-    let cancelled = false;
-    const img = new Image();
-    img.crossOrigin = 'anonymous';
-    img.onload = () => {
-      if (cancelled) return;
-      imgSizeRef.current = [img.naturalWidth || 1, img.naturalHeight || 1];
-      gl.bindTexture(gl.TEXTURE_2D, tex);
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
-      readyRef.current = true;
-    };
-    img.src = imageUrl;
-
     const u = Object.fromEntries(
       ['res', 'imgRes', 't', 'bass'].map((n) => [n, gl.getUniformLocation(program, n)])
     );
     const still = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
+    const isLowPower =
+      (navigator.hardwareConcurrency && navigator.hardwareConcurrency <= 4) ||
+      (navigator.deviceMemory && navigator.deviceMemory <= 4) ||
+      Boolean(navigator.connection?.saveData);
+    const maxDpr = isLowPower ? 1 : 1.5;
+
     let frame;
     const draw = (ms) => {
       if (readyRef.current) {
-        const dpr = Math.min(window.devicePixelRatio || 1, 3);
+        const dpr = Math.min(window.devicePixelRatio || 1, maxDpr);
         const w = Math.max(1, Math.round(canvas.clientWidth * dpr));
         const h = Math.max(1, Math.round(canvas.clientHeight * dpr));
         if (canvas.width !== w || canvas.height !== h) {
@@ -286,13 +283,42 @@ function PhotoShaderLayer({ imageUrl, bassRef }) {
     document.addEventListener('visibilitychange', onVis);
     frame = requestAnimationFrame(draw);
     return () => {
-      cancelled = true;
       document.removeEventListener('visibilitychange', onVis);
       cancelAnimationFrame(frame);
     };
-  }, [imageUrl, bassRef]);
+  }, [bassRef]);
 
-  return <canvas ref={ref} style={{ width: '100%', height: '100%', display: 'block' }} />;
+  // Swap texture in-place when imageUrl changes (keeps previous background visible until new one loads)
+  useEffect(() => {
+    if (!imageUrl || !glRef.current || !texRef.current) return;
+    let cancelled = false;
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      if (cancelled || !glRef.current || !texRef.current) return;
+      const gl = glRef.current;
+      imgSizeRef.current = [img.naturalWidth || 1, img.naturalHeight || 1];
+      gl.bindTexture(gl.TEXTURE_2D, texRef.current);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
+      readyRef.current = true;
+    };
+    img.src = imageUrl;
+    return () => {
+      cancelled = true;
+    };
+  }, [imageUrl]);
+
+  return (
+    <canvas
+      ref={ref}
+      style={{
+        width: '100%',
+        height: '100%',
+        display: 'block',
+        background: 'radial-gradient(circle at 25% 20%, rgba(139,92,246,0.22), #06070f 70%)',
+      }}
+    />
+  );
 }
 
 export function TideBackground({ scene = 'violet', imageUrl = '', bassRef, dim = 0.25 }) {
