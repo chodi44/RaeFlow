@@ -321,9 +321,19 @@ app.all('/api/neon-auth/*', express.raw({ type: '*/*', limit: '2mb' }), async (r
       body: bodyToSend,
     });
     const setCookies = typeof upstream.headers.getSetCookie === 'function' ? upstream.headers.getSetCookie() : [];
-    if (setCookies.length) res.setHeader('Set-Cookie', setCookies);
+    if (setCookies.length) {
+      res.setHeader(
+        'Set-Cookie',
+        setCookies.map((c) => c.replace(/;\s*SameSite=Lax/gi, '; SameSite=None; Secure'))
+      );
+    }
     const ct = upstream.headers.get('content-type');
     if (ct) res.setHeader('Content-Type', ct);
+    const authJwt = upstream.headers.get('set-auth-jwt');
+    if (authJwt) res.setHeader('set-auth-jwt', authJwt);
+    const authToken = upstream.headers.get('set-auth-token');
+    if (authToken) res.setHeader('set-auth-token', authToken);
+    res.setHeader('Access-Control-Expose-Headers', 'set-auth-jwt, set-auth-token');
     const buf = Buffer.from(await upstream.arrayBuffer());
     res.status(upstream.status).send(buf);
   } catch (err) {

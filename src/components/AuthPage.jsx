@@ -251,7 +251,12 @@ export default function AuthPage({ mode, onSwitchMode, onBack, onAuthSuccess, on
         password,
       });
       if (res?.error) {
-        setFormError(res.error.message || 'Invalid email or password.');
+        const msg = res.error.message || 'Invalid email or password.';
+        setFormError(
+          msg.toLowerCase().includes('invalid')
+            ? `${msg} (If you originally signed up with Google, tap Continue with Google or Forgot password?)`
+            : msg
+        );
       } else {
         await onAuthSuccess();
       }
